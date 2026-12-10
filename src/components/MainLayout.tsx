@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Car, Users, FileText, DollarSign,
   MapPin, TrendingUp, AlertTriangle, MessageSquareWarning,
   Headphones, Star, Settings, Shield, FlaskConical, LogOut, Menu, X, ChevronRight, CreditCard,
-  Globe2, Bell, ConciergeBell, Camera, Scale, Wallet, CalendarClock, Sparkles
+  Globe2, Bell, ConciergeBell, Camera, Scale, Wallet, CalendarClock, Sparkles, KeyRound
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { AdminRole } from '@/lib/api';
@@ -50,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { name: 'system',      label: 'Sistema',          href: '/system',     icon: Settings,             roles: ['owner','developer'],                                  group: 'admin' },
   { name: 'users',       label: 'Admin Users',      href: '/users',      icon: Shield,               roles: ['owner'],                                              group: 'admin' },
   { name: 'test-accounts', label: 'Cuentas de prueba', href: '/test-accounts', icon: FlaskConical,     roles: ['owner'],                                              group: 'admin' },
+  { name: 'credentials', label: 'Credenciales',    href: '/credentials', icon: KeyRound,            roles: ['owner'],                                              group: 'admin' },
 ];
 
 const ROLE_META: Record<AdminRole, { label: string; color: string }> = {
