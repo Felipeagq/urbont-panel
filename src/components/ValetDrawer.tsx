@@ -178,7 +178,6 @@ export default function ValetDrawer({ valet, onClose, onRefresh }: ValetDrawerPr
   const [rides, setRides] = useState<ValetRide[] | 'loading' | 'error'>('loading');
   const [stripeLoading, setStripeLoading] = useState(false);
   const [w9Loading, setW9Loading] = useState<string | null>(null);
-  const [payLoading, setPayLoading] = useState(false);
 
   const cargarViajes = useCallback((id: string) => {
     if (id.startsWith('app:')) { setRides([]); return; }
@@ -279,29 +278,6 @@ export default function ValetDrawer({ valet, onClose, onRefresh }: ValetDrawerPr
       toast.error(err.message || 'No se pudo consultar Stripe');
     } finally {
       setStripeLoading(false);
-    }
-  };
-
-  // Paga ya lo adeudado; el cron también lo hace, esto evita esperarlo.
-  const pagarComisiones = async (incluirEfectivo = false) => {
-    const monto = incluirEfectivo ? valet.commissionCash : valet.commissionPending;
-    const aviso = incluirEfectivo
-      ? `¿Transferir ${usd(monto)} de comisión de viajes en EFECTIVO a ${valet.name}?\n\nSale del saldo de la plataforma (el conductor cobró en mano) y puede fallar si no hay saldo.`
-      : `¿Transferir ${usd(monto)} de comisión pendiente a ${valet.name}?`;
-    if (!window.confirm(aviso)) return;
-    setPayLoading(true);
-    try {
-      const r = await adminFetch(`/valets/${encodeURIComponent(valet.id)}/pay-commissions`, {
-        method: 'POST',
-        body: JSON.stringify({ includeCash: incluirEfectivo }),
-      });
-      await onRefresh();
-      if (r.viajesPagados > 0) toast.success(r.message);
-      else toast.warning(r.message);
-    } catch (err: any) {
-      toast.error(err.message || 'No se pudo pagar la comisión');
-    } finally {
-      setPayLoading(false);
     }
   };
 
@@ -470,29 +446,14 @@ export default function ValetDrawer({ valet, onClose, onRefresh }: ValetDrawerPr
                       {stripeLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} Verificar
                     </button>
                   </div>
-                  {!valet.canReceivePayouts && valet.commissionPending > 0 && (
-                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                      Tiene {usd(valet.commissionPending)} de comisión sin pagar. Con la cuenta sin conectar, los viajes nuevos
-                      tampoco se le transfieren; al conectarla se le paga lo atrasado.
+                  {valet.commissionPending > 0 && (
+                    <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                      La comisión de {usd(valet.commissionPending)} se paga por ACH desde «Pagos».
                     </p>
-                  )}
-                  {valet.canReceivePayouts && valet.commissionPending > 0 && (
-                    <button onClick={() => pagarComisiones(false)} disabled={payLoading}
-                      className="flex items-center gap-1.5 px-3 py-2 border border-emerald-200 text-emerald-700 bg-white hover:bg-emerald-50 rounded-lg text-xs font-medium disabled:opacity-50">
-                      {payLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DollarSign className="w-3.5 h-3.5" />}
-                      Pagar {usd(valet.commissionPending)} pendientes
-                    </button>
-                  )}
-                  {valet.canReceivePayouts && valet.commissionCash > 0 && (
-                    <button onClick={() => pagarComisiones(true)} disabled={payLoading}
-                      className="flex items-center gap-1.5 px-3 py-2 border border-amber-200 text-amber-700 bg-white hover:bg-amber-50 rounded-lg text-xs font-medium disabled:opacity-50">
-                      {payLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DollarSign className="w-3.5 h-3.5" />}
-                      Pagar {usd(valet.commissionCash)} de efectivo
-                    </button>
                   )}
                   {valet.commissionCash > 0 && (
                     <p className="text-[11px] text-gray-400">
-                      Efectivo: el conductor cobró en mano; la plataforma adelanta esta comisión y la recupera de lo que él le debe.
+                      Efectivo: el conductor cobró en mano; esta comisión se paga aparte.
                     </p>
                   )}
                 </div>

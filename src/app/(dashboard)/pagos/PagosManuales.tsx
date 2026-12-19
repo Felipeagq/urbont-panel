@@ -177,8 +177,15 @@ export default function PagosManuales() {
                   method: 'POST',
                   body: JSON.stringify({
                     method, reference, notes, documentPath,
+                    // Se salda lo que se vio: si el saldo cambió, el servidor lo rechaza.
+                    expectedTotalCents: s.totalCents,
+                    ...(s.hasta ? { upTo: s.hasta } : {}),
                     ...(copiasA.length > 0 ? { copyTo: copiasA } : {}),
                   }),
+                }).catch((e) => {
+                  // El importe en pantalla puede estar viejo: se vuelve a leer.
+                  void cargar();
+                  throw e;
                 });
                 // Desde aquí el pago YA está registrado: nada de lo que sigue
                 // puede lanzar, o el modal ofrecería reintentar y se pagaría dos

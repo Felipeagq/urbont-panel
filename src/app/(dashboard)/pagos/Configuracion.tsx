@@ -47,6 +47,8 @@ interface Config {
   interruptor: Interruptor;
   micro: Micro | null;
   microError: string | null;
+  /** Ausente en un servidor anterior. */
+  corteDeStripe?: { since: string | null; updatedBy: string | null; updatedAt: string | null };
 }
 
 const FLUJOS: Record<string, { label: string; nota: string }> = {
@@ -73,6 +75,7 @@ export default function Configuracion() {
   const [flows, setFlows] = useState<string[]>([]);
   const [shadow, setShadow] = useState<string[]>([]);
   const [percent, setPercent] = useState(0);
+  const [desdeStripe, setDesdeStripe] = useState('');
 
   const cargar = useCallback(() => {
     setError(null);
@@ -82,6 +85,7 @@ export default function Configuracion() {
         setFlows(c.interruptor.flows);
         setShadow(c.interruptor.shadow);
         setPercent(c.interruptor.percent);
+        setDesdeStripe(c.corteDeStripe?.since ?? '');
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setCargando(false));
@@ -104,6 +108,28 @@ export default function Configuracion() {
       setAviso('Guardado. Tarda hasta un minuto en llegar a todas las instancias.');
     } catch (e) {
       setAviso(e instanceof Error ? e.message : 'No se pudo guardar.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const guardarDesdeStripe = async () => {
+    if (desdeStripe && !window.confirm(
+      `Se recuperarán los viajes de Stripe creados desde el ${desdeStripe} que no estén apuntados.\n\n` +
+      'Si alguno ya lo pagaste por fuera, volverá a salir como pendiente. ¿Continuar?',
+    )) return;
+
+    setGuardando(true);
+    setAviso(null);
+    try {
+      const c: Config = await adminFetch('/payments/config/stripe-ledger', {
+        method: 'PUT',
+        body: JSON.stringify({ since: desdeStripe || null }),
+      });
+      setConfig(c);
+      setAviso(desdeStripe ? 'Fecha guardada.' : 'Sin fecha: no se recuperan viajes de Stripe.');
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : 'No se pudo guardar la fecha.');
     } finally {
       setGuardando(false);
     }
@@ -150,7 +176,7 @@ export default function Configuracion() {
     );
   }
 
-  const { interruptor, micro, microError } = config;
+  const { interruptor, micro, microError, corteDeStripe } = config;
   const sinCambios =
     percent === interruptor.percent &&
     flows.length === interruptor.flows.length && flows.every(f => interruptor.flows.includes(f)) &&
@@ -252,6 +278,46 @@ export default function Configuracion() {
           </p>
         )}
       </section>
+
+      {/* ── Los viajes de Stripe que faltan en el libro ──────────────────── */}
+      {corteDeStripe && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-gray-900">Recuperar viajes de Stripe</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Al terminar, cada viaje se apunta solo en «Pagar a mano». Si alguno falla, se reintenta cada
+              15 minutos (hasta 30 días atrás), solo para viajes creados desde esta fecha, hora de Miami.
+              Sin fecha no se reintenta ninguno.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-4">
+            <div>
+              <label htmlFor="desde-stripe" className="block text-xs font-medium text-gray-700 mb-1">Desde</label>
+              <input
+                id="desde-stripe"
+                type="date"
+                value={desdeStripe}
+                disabled={!esOwner || guardando}
+                onChange={e => setDesdeStripe(e.target.value)}
+                className="input-base w-44"
+              />
+            </div>
+            <button
+              onClick={guardarDesdeStripe}
+              disabled={!esOwner || guardando || desdeStripe === (corteDeStripe.since ?? '')}
+              className="btn-primary text-sm disabled:opacity-40"
+            >
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
+          {corteDeStripe.updatedBy && (
+            <p className="text-xs text-gray-400">
+              Último cambio: {corteDeStripe.updatedBy}
+              {corteDeStripe.updatedAt ? ` · ${formatDate(corteDeStripe.updatedAt)}` : ''}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* ── Las credenciales ─────────────────────────────────────────────── */}
       <Credenciales />

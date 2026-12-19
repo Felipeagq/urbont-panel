@@ -40,6 +40,8 @@ export interface SaldoParaPagar {
   totalCents: number;
   partesPendientes: number;
   desde: string;
+  /** La fecha del cobro más reciente del total que se está enseñando. */
+  hasta?: string;
   cuenta: CuentaDeCobro;
 }
 
@@ -50,6 +52,8 @@ interface ViajePorPagar {
   origen: string | null;
   destino: string | null;
   totalCents: number;
+  /** Penalidades ya restadas de `totalCents`. */
+  deduccionCents?: number;
   conceptos: string[];
 }
 
@@ -195,6 +199,13 @@ export default function DialogoDePago({
   }
 
   const sinVerificar = c.status !== 'verified';
+  // Lo mismo que valida el servidor: aquí solo se explica antes de pulsar.
+  const esBancario = metodo === 'ach' || metodo === 'zelle';
+  const impedimento = esBancario && sinVerificar
+    ? 'Verifica la cuenta antes de registrar el pago.'
+    : metodo === 'ach' && !referencia.trim()
+      ? 'Escribe el número de confirmación del banco.'
+      : null;
   const viajes = `${saldo.partesPendientes} viaje${saldo.partesPendientes === 1 ? '' : 's'}`;
 
   return (
@@ -365,7 +376,7 @@ export default function DialogoDePago({
                 <input
                   value={referencia}
                   onChange={(e) => setReferencia(e.target.value)}
-                  placeholder="Opcional"
+                  placeholder={metodo === 'ach' ? 'Obligatorio' : 'Opcional'}
                   autoFocus
                   className="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px] text-gray-900"
                 />
@@ -508,7 +519,9 @@ export default function DialogoDePago({
 
         {/* Pie */}
         <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/60 px-6 py-4">
-          <span className="text-[11px] text-gray-400">Esto no mueve dinero: deja constancia de una transferencia ya hecha.</span>
+          <span className={`text-[11px] ${impedimento ? 'text-amber-700' : 'text-gray-400'}`}>
+            {impedimento ?? 'Esto no mueve dinero: deja constancia de una transferencia ya hecha.'}
+          </span>
           <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={onClose}
@@ -519,7 +532,7 @@ export default function DialogoDePago({
             </button>
             <button
               onClick={() => void confirmar()}
-              disabled={enviando}
+              disabled={enviando || impedimento !== null}
               className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
             >
               {enviando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
@@ -547,6 +560,11 @@ function FilaDeViaje({ viaje: v }: { viaje: ViajePorPagar }) {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-400">
           <span>{formatDate(v.fecha)}</span>
           {v.rideId && ruta && <span className="font-mono">{formatUrbontId(v.rideId)}</span>}
+          {!!v.deduccionCents && (
+            <span className="rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-700">
+              − {formatCurrency(v.deduccionCents / 100)} penalidad
+            </span>
+          )}
           {extras.map((c) => (
             <span key={c} className="rounded-full bg-gray-100 px-1.5 py-px text-[10px] font-medium text-gray-600">
               + {CONCEPTOS[c] ?? c}
