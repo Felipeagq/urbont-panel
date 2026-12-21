@@ -488,14 +488,17 @@ export default function ValetDrawer({ valet, onClose, onRefresh }: ValetDrawerPr
                         {valet.documentation.company && (
                           <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
                             {([
-                              ['Razón social', valet.documentation.company.legalName],
+                              ['Lugar de trabajo', valet.documentation.company.legalName],
                               ['Nombre comercial', valet.documentation.company.tradeName],
                               ['Tipo', valet.documentation.company.entityType ? (TIPO_EMPRESA[valet.documentation.company.entityType] ?? valet.documentation.company.entityType) : null],
                               ['Dirección', valet.documentation.company.address],
                               ['Teléfono', valet.documentation.company.phone],
                               ['Correo', valet.documentation.company.email],
                               ['Representante', valet.documentation.company.authorizedRep],
-                            ] as const).map(([k, v]) => (
+                            ] as const)
+                              // Ya no se piden: solo se muestran en quien los dio antes.
+                              .filter(([k, v]) => v || !['Tipo', 'Teléfono', 'Representante'].includes(k))
+                              .map(([k, v]) => (
                               <div key={k} className="contents">
                                 <dt className="text-gray-400">{k}</dt>
                                 <dd className={`break-words ${v ? 'text-gray-700' : 'text-gray-300'}`}>{v || '—'}</dd>
