@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { adminFetch } from '@/lib/api';
 import {
   DollarSign, RefreshCw, Save, AlertTriangle, Loader2, Info, TrendingUp,
-  Car, CarFront, Truck, ShieldCheck, Percent, Banknote, type LucideIcon,
+  Car, CarFront, Truck, ShieldCheck, Percent, Banknote, Plane, type LucideIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import SurgeCard from './SurgeCard';
@@ -109,6 +109,10 @@ export default function Fares() {
   const [commission, setCommission] = useState<number | null>(null);
   const [commissionDraft, setCommissionDraft] = useState('');
   const [savingCommission, setSavingCommission] = useState(false);
+  // Cargos de aeropuerto y puerto. null si el servidor todavía no los expone.
+  const [accessFees, setAccessFees] = useState<{ airport: number; port: number } | null>(null);
+  const [accessDraft, setAccessDraft] = useState({ airport: '', port: '' });
+  const [savingAccess, setSavingAccess] = useState(false);
   /** null mientras carga o si el backend todavía no expone el ajuste. */
   const [cashEnabled, setCashEnabled] = useState<boolean | null>(null);
   const [savingCash, setSavingCash] = useState(false);
@@ -158,6 +162,9 @@ export default function Fares() {
         const comision = typeof res.platformCommissionPercent === 'number' ? res.platformCommissionPercent : null;
         setCommission(comision);
         setCommissionDraft(comision != null ? String(comision) : '');
+        const acceso = res.pricingPolicy?.accessFees ?? null;
+        setAccessFees(acceso);
+        setAccessDraft(acceso ? { airport: String(acceso.airport), port: String(acceso.port) } : { airport: '', port: '' });
         if (!activeClass && Object.keys(data).length > 0) {
           setActiveClass(Object.keys(data)[0]);
         }
@@ -580,6 +587,62 @@ export default function Fares() {
           limits={driverPenalty.limits}
           onSaved={policy => setDriverPenalty(prev => prev ? { ...prev, policy } : prev)}
         />
+      )}
+
+      {/* Aeropuerto y puerto — editables */}
+      {accessFees && (
+        <div className="bg-white rounded-xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Plane className="w-4 h-4 text-(--brand)" />
+            <h2 className="text-sm font-bold text-gray-900">Aeropuerto y puerto</h2>
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Se suma una vez por viaje cuando la recogida o el destino es un aeropuerto, y aparte si es un puerto.
+            Es íntegro para Urbont y lleva impuesto. Solo cambia los viajes nuevos; 0 quita el cargo.
+          </p>
+          <div className="flex items-end gap-3 flex-wrap">
+            {([['airport', 'Aeropuerto (USD)'], ['port', 'Puerto (USD)']] as const).map(([campo, etiqueta]) => (
+              <label key={campo} className="text-xs text-gray-500 space-y-1">
+                <span>{etiqueta}</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={accessDraft[campo]}
+                  onChange={e => setAccessDraft(d => ({ ...d, [campo]: e.target.value }))}
+                  className="block w-32 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-(--brand)/30"
+                />
+              </label>
+            ))}
+            <button
+              onClick={async () => {
+                setSavingAccess(true);
+                try {
+                  const r = await adminFetch('/fares/access-fees', {
+                    method: 'PUT',
+                    body: JSON.stringify({ airport: Number(accessDraft.airport), port: Number(accessDraft.port) }),
+                  });
+                  setAccessFees(r.accessFees);
+                  setAccessDraft({ airport: String(r.accessFees.airport), port: String(r.accessFees.port) });
+                  toast.success(`Guardado: aeropuerto $${r.accessFees.airport}, puerto $${r.accessFees.port}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'No se pudieron guardar los cargos');
+                } finally {
+                  setSavingAccess(false);
+                }
+              }}
+              disabled={
+                savingAccess || accessDraft.airport.trim() === '' || accessDraft.port.trim() === '' ||
+                (Number(accessDraft.airport) === accessFees.airport && Number(accessDraft.port) === accessFees.port)
+              }
+              className="btn-primary flex items-center gap-2 text-xs disabled:opacity-50"
+            >
+              {savingAccess ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              Guardar cargos
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Comisión de Urbont — editable */}

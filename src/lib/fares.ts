@@ -61,6 +61,8 @@ export interface DriverPenaltyLimits {
 export interface PricingPolicy {
   currency: string;
   platformCommission: number;
+  /** Cargos de aeropuerto y puerto. Ausente en un servidor anterior. */
+  accessFees?: { airport: number; port: number };
   mileTiers: { tier1MaxMiles: number; tier2MaxMiles: number };
   wait: { freeMinutes: number; maxBillableMinutes: number };
   noShow: { onDemandAfterMinutes: number; scheduledAfterMinutes: number };
