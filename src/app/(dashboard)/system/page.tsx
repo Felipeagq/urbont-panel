@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
+import EspacioSupabase from './EspacioSupabase';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
@@ -360,6 +361,9 @@ export default function System() {
           ))}
         </div>
       </div>
+
+      {/* Espacio usado en Supabase: base de datos y archivos frente al límite del plan */}
+      <EspacioSupabase space={stats.space} onGuardado={loadData} />
 
       {/* Recursos del contenedor */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

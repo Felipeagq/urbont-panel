@@ -20,6 +20,31 @@ export interface SystemMemory {
   heapTotalMb?: number;
 }
 
+export interface SpaceTable { name: string; mb: number }
+export interface SpaceBucket { name: string; mb: number; files: number }
+
+/** Espacio usado en Supabase frente al límite que el owner fijó (el del plan Pro por defecto). */
+export interface DatabaseSpace {
+  usedMb: number;
+  limitMb: number;
+  percent: number;
+  topTables: SpaceTable[];
+}
+export interface FilesSpace {
+  usedMb: number;
+  limitMb: number;
+  percent: number;
+  buckets: SpaceBucket[];
+}
+export interface SpaceUsage {
+  /** `null` si el backend no pudo medirlo; el motivo va en `errors`. */
+  database: DatabaseSpace | null;
+  files: FilesSpace | null;
+  errors: { database?: string; files?: string };
+  /** Cuándo se midió, ISO. La medición se reutiliza hasta 10 min. */
+  measuredAt: string | null;
+}
+
 export interface SystemCpu {
   /** % del vCPU asignado. `null` en la primera lectura: el cálculo necesita dos muestras. */
   percent: number | null;
@@ -56,6 +81,8 @@ export interface SystemStats {
   environment: string;
   memory: SystemMemory;
   cpu: SystemCpu;
+  /** `null` si el backend es anterior a esta función y no manda `storage`. */
+  space: SpaceUsage | null;
   apiStatus: Record<string, string>;
   /** Detalle completo de las verificaciones guardadas, por integración. */
   integrations: Record<string, IntegrationInfo>;
@@ -164,11 +191,53 @@ export function mapSystemStats(s: any): SystemStats {
       percent: s?.cpu?.percent ?? null,
       vcpu: s?.cpu?.vcpu ?? 0,
     },
+    space: mapSpaceUsage(s?.storage),
     apiStatus: s?.apiStatus ?? {},
     integrations: normalizeIntegrations(s?.integrations),
     verifiedAt: s?.verifiedAt ?? {},
     checkDetail: s?.checkDetail ?? {},
   };
+}
+
+const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
+/**
+ * El backend manda `storage: { database, storage, errors, measuredAt }`; acá el bloque de
+ * archivos se llama `files` para no repetir «storage» dentro de «storage». Sin el campo
+ * (backend anterior) devuelve `null` y la pantalla no dibuja la sección.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mapSpaceUsage(raw: any): SpaceUsage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  return {
+    database: raw.database && typeof raw.database === 'object' ? {
+      usedMb: num(raw.database.usedMb),
+      limitMb: num(raw.database.limitMb),
+      percent: num(raw.database.percent),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      topTables: lista(raw.database.topTables).map((t: any) => ({ name: String(t?.name ?? ''), mb: num(t?.mb) })).filter((t) => t.name),
+    } : null,
+    files: raw.storage && typeof raw.storage === 'object' ? {
+      usedMb: num(raw.storage.usedMb),
+      limitMb: num(raw.storage.limitMb),
+      percent: num(raw.storage.percent),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      buckets: lista(raw.storage.buckets).map((b: any) => ({ name: String(b?.name ?? ''), mb: num(b?.mb), files: num(b?.files) })).filter((b) => b.name),
+    } : null,
+    errors: {
+      database: raw.errors?.database ?? undefined,
+      files: raw.errors?.storage ?? undefined,
+    },
+    measuredAt: typeof raw.measuredAt === 'string' ? raw.measuredAt : null,
+  };
+}
+
+/** 1536 → «1.5 GB»; 800 → «800 MB». Un decimal solo en GB. */
+export function formatMb(mb: number): string {
+  if (!Number.isFinite(mb) || mb < 0) return '—';
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mapSystemStats, statusMeta, usageTone, hace, formatUptime } from './system-metrics';
+import { mapSystemStats, mapSpaceUsage, formatMb, statusMeta, usageTone, hace, formatUptime } from './system-metrics';
 
 /**
  * Los cuatro indicadores inventados de la pantalla Sistema (memoria al 85%, CPU
@@ -353,5 +353,61 @@ describe('formatUptime', () => {
     expect(formatUptime(16533)).toBe('4h 35m');
     expect(formatUptime(90061)).toBe('1d 1h 1m');
     expect(formatUptime(120)).toBe('2m');
+  });
+});
+
+describe('espacio en Supabase (campo `storage` de /system)', () => {
+  const ESPACIO = {
+    database: { usedMb: 2048, limitMb: 8192, percent: 25, topTables: [{ name: 'rides', mb: 800 }, { name: 'ride_logs', mb: 300 }] },
+    storage: { usedMb: 100, limitMb: 102400, percent: 0.1, buckets: [{ name: 'academy', mb: 40, files: 12 }] },
+    errors: {},
+    measuredAt: '2026-12-22T17:00:00.000Z',
+  };
+
+  it('un backend anterior, que no manda el campo, deja `space` en null (no se dibuja nada)', () => {
+    expect(mapSystemStats(PAYLOAD).space).toBeNull();
+    expect(mapSpaceUsage(undefined)).toBeNull();
+    expect(mapSpaceUsage('x')).toBeNull();
+  });
+
+  it('el bloque de archivos del backend (`storage`) llega como `files`', () => {
+    const r = mapSystemStats({ ...PAYLOAD, storage: ESPACIO }).space!;
+    expect(r.database).toEqual({ usedMb: 2048, limitMb: 8192, percent: 25, topTables: ESPACIO.database.topTables });
+    expect(r.files).toEqual({ usedMb: 100, limitMb: 102400, percent: 0.1, buckets: ESPACIO.storage.buckets });
+    expect(r.measuredAt).toBe('2026-12-22T17:00:00.000Z');
+  });
+
+  it('un bloque que no se pudo medir queda null y conserva su motivo', () => {
+    const r = mapSpaceUsage({ ...ESPACIO, storage: null, errors: { storage: 'permission denied' } })!;
+    expect(r.files).toBeNull();
+    expect(r.errors.files).toBe('permission denied');
+    expect(r.database?.usedMb).toBe(2048);
+  });
+
+  it('descarta filas sin nombre y números inválidos en vez de inventar datos', () => {
+    const r = mapSpaceUsage({
+      database: { usedMb: 'x', limitMb: 8192, percent: 0, topTables: [{ name: '', mb: 5 }, { name: 'rides', mb: 'nan' }, null] },
+      storage: null, errors: {}, measuredAt: 5,
+    })!;
+    expect(r.database?.usedMb).toBe(0);
+    expect(r.database?.topTables).toEqual([{ name: 'rides', mb: 0 }]);
+    expect(r.measuredAt).toBeNull();
+  });
+
+  it('el color de la barra reutiliza los umbrales de memoria y CPU: verde <70, ámbar 70-85, rojo >85', () => {
+    expect(usageTone(25)).toBe('ok');
+    expect(usageTone(78)).toBe('warn');
+    expect(usageTone(91)).toBe('error');
+  });
+});
+
+describe('formatMb', () => {
+  it('MB hasta 1023 y GB con un decimal desde 1024', () => {
+    expect(formatMb(800)).toBe('800 MB');
+    expect(formatMb(1023.6)).toBe('1024 MB');
+    expect(formatMb(1536)).toBe('1.5 GB');
+    expect(formatMb(8192)).toBe('8.0 GB');
+    expect(formatMb(Number.NaN)).toBe('—');
+    expect(formatMb(-1)).toBe('—');
   });
 });
