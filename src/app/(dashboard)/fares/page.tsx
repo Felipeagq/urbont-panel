@@ -11,6 +11,7 @@ import SurgeCard from './SurgeCard';
 import HourlyFares from './HourlyFares';
 import ReservationCancelCard from './ReservationCancelCard';
 import DriverPenaltyCard from './DriverPenaltyCard';
+import BookingProcessingCards, { type BookingFee, type ProcessingFee } from './BookingProcessingCards';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   estimarPorDistancia,
@@ -113,6 +114,9 @@ export default function Fares() {
   const [accessFees, setAccessFees] = useState<{ airport: number; port: number } | null>(null);
   const [accessDraft, setAccessDraft] = useState({ airport: '', port: '' });
   const [savingAccess, setSavingAccess] = useState(false);
+  // Booking fee y costo de procesamiento. null si el servidor todavía no los expone.
+  const [bookingFee, setBookingFee] = useState<BookingFee | null>(null);
+  const [processingFee, setProcessingFee] = useState<ProcessingFee | null>(null);
   /** null mientras carga o si el backend todavía no expone el ajuste. */
   const [cashEnabled, setCashEnabled] = useState<boolean | null>(null);
   const [savingCash, setSavingCash] = useState(false);
@@ -165,6 +169,8 @@ export default function Fares() {
         const acceso = res.pricingPolicy?.accessFees ?? null;
         setAccessFees(acceso);
         setAccessDraft(acceso ? { airport: String(acceso.airport), port: String(acceso.port) } : { airport: '', port: '' });
+        setBookingFee(res.bookingFee && typeof res.bookingFee.usd === 'number' ? res.bookingFee : null);
+        setProcessingFee(res.processingFee && typeof res.processingFee.percent === 'number' ? res.processingFee : null);
         if (!activeClass && Object.keys(data).length > 0) {
           setActiveClass(Object.keys(data)[0]);
         }
@@ -644,6 +650,15 @@ export default function Fares() {
           </div>
         </div>
       )}
+
+      {/* Booking fee y costo de procesamiento — editables. La key los vuelve a montar al recargar. */}
+      <BookingProcessingCards
+        key={`${bookingFee?.usd}|${processingFee?.percent}|${processingFee?.fixedUsd}`}
+        booking={bookingFee}
+        processing={processingFee}
+        onBooking={setBookingFee}
+        onProcessing={setProcessingFee}
+      />
 
       {/* Comisión de Urbont — editable */}
       <div className="bg-white rounded-xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-5 space-y-3">
