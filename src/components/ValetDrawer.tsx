@@ -497,7 +497,7 @@ export default function ValetDrawer({ valet, onClose, onRefresh }: ValetDrawerPr
                               ['Representante', valet.documentation.company.authorizedRep],
                             ] as const)
                               // Ya no se piden: solo se muestran en quien los dio antes.
-                              .filter(([k, v]) => v || !['Tipo', 'Teléfono', 'Representante'].includes(k))
+                              .filter(([k, v]) => v || !['Nombre comercial', 'Tipo', 'Teléfono', 'Representante'].includes(k))
                               .map(([k, v]) => (
                               <div key={k} className="contents">
                                 <dt className="text-gray-400">{k}</dt>
