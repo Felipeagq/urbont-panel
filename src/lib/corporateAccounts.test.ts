@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agregarArchivos, errorDeArchivo, MAX_DOCUMENTOS_POR_TANDA, resumenDeSubida, textoDeRechazados, tipoSugerido,
   borradorDeCuenta, celdaCsv, csvDe, cuerpoDeCuenta, einValido, etiquetaDePeriodo, nombreDeReporte,
   puedeEditarEmpresas, puedeVerDatosFiscales, puedeVerEmpresas, quienAsume, rebateDe, tablaContable,
   type ReporteContable,
@@ -100,5 +101,70 @@ describe('reporte contable', () => {
     expect(etiquetaDePeriodo('2026')).toBe('2026');
     expect(nombreDeReporte(REPORTE)).toBe('urbont-corporate-report-monthly-2026-01-01_2026-12-31');
     expect(nombreDeReporte({ groupBy: 'year', from: null, to: null }, 'Hotel Ocean & Spa')).toBe('urbont-corporate-report-annual-hotel-ocean-spa');
+  });
+});
+
+describe('adjuntar varios documentos', () => {
+  const MB = 1024 * 1024;
+  const pdf = (name: string, size = 1 * MB, lastModified = 1) => ({ name, type: 'application/pdf', size, lastModified });
+  let n = 0;
+  const id = () => `id${++n}`;
+
+  it('sugiere el tipo por el nombre del archivo y, si no lo reconoce, «Otro»', () => {
+    expect(tipoSugerido('W-9 Ocean Hospitality.pdf')).toBe('w9');
+    expect(tipoSugerido('w9_firmado.PDF')).toBe('w9');
+    expect(tipoSugerido('Corporate Agreement firmado.pdf')).toBe('agreement');
+    expect(tipoSugerido('acuerdo-corporativo.pdf')).toBe('agreement');
+    expect(tipoSugerido('Sunbiz L26000012345.pdf')).toBe('registration');
+    expect(tipoSugerido('CP 575 EIN letter.pdf')).toBe('ein_letter');
+    expect(tipoSugerido('foto-fachada.jpg')).toBe('other');
+    // «w9» dentro de otra palabra o número no cuenta
+    expect(tipoSugerido('IMG_w93022.jpg')).toBe('other');
+  });
+
+  it('acepta PDF e imágenes y rechaza lo demás, lo vacío y lo que pasa del límite', () => {
+    expect(errorDeArchivo({ type: 'application/pdf', size: 1 * MB })).toBeNull();
+    expect(errorDeArchivo({ type: 'image/png', size: 15 * MB })).toBeNull();
+    expect(errorDeArchivo({ type: 'text/plain', size: 10 })).toContain('PDF o imagen');
+    expect(errorDeArchivo({ type: 'application/pdf', size: 0 })).toContain('vacío');
+    expect(errorDeArchivo({ type: 'application/pdf', size: 15 * MB + 1 })).toContain('15 MB');
+  });
+
+  it('suma varios a la vez, cada uno con su tipo sugerido, sin tocar los que ya estaban', () => {
+    const base = agregarArchivos([], [pdf('w9.pdf')], id).lista;
+    const r = agregarArchivos(base, [pdf('acuerdo.pdf'), pdf('otro.pdf')], id);
+    expect(r.rechazados).toEqual([]);
+    expect(r.lista.map((x) => [x.file.name, x.tipo])).toEqual([['w9.pdf', 'w9'], ['acuerdo.pdf', 'agreement'], ['otro.pdf', 'other']]);
+    expect(r.lista[0]).toBe(base[0]);
+    expect(new Set(r.lista.map((x) => x.id)).size).toBe(3);
+  });
+
+  it('un archivo malo no tumba a los buenos: se rechaza solo ese, con su motivo', () => {
+    const r = agregarArchivos([], [pdf('bien.pdf'), { name: 'notas.txt', type: 'text/plain', size: 5 }, pdf('enorme.pdf', 20 * MB)], id);
+    expect(r.lista.map((x) => x.file.name)).toEqual(['bien.pdf']);
+    expect(r.rechazados.map((x) => x.nombre)).toEqual(['notas.txt', 'enorme.pdf']);
+    expect(textoDeRechazados(r.rechazados)).toContain('notas.txt (tiene que ser PDF o imagen');
+  });
+
+  it('el mismo archivo elegido dos veces no se duplica, pero uno distinto con el mismo nombre sí entra', () => {
+    const una = agregarArchivos([], [pdf('w9.pdf')], id);
+    const otra = agregarArchivos(una.lista, [pdf('w9.pdf'), pdf('w9.pdf', 2 * MB)], id);
+    expect(otra.rechazados).toEqual([{ nombre: 'w9.pdf', motivo: 'ya está en la lista' }]);
+    expect(otra.lista).toHaveLength(2);
+  });
+
+  it(`pone un tope de ${MAX_DOCUMENTOS_POR_TANDA} por tanda y avisa de los que no caben`, () => {
+    const muchos = Array.from({ length: MAX_DOCUMENTOS_POR_TANDA + 2 }, (_, i) => pdf(`d${i}.pdf`, MB, i));
+    const r = agregarArchivos([], muchos, id);
+    expect(r.lista).toHaveLength(MAX_DOCUMENTOS_POR_TANDA);
+    expect(r.rechazados).toHaveLength(2);
+    expect(r.rechazados[0].motivo).toContain(String(MAX_DOCUMENTOS_POR_TANDA));
+  });
+
+  it('el resumen dice cuántos subieron y cuáles no', () => {
+    expect(resumenDeSubida(1, [])).toEqual({ ok: true, texto: '1 documento subido' });
+    expect(resumenDeSubida(3, [])).toEqual({ ok: true, texto: '3 documentos subidos' });
+    expect(resumenDeSubida(2, [{ nombre: 'a.pdf' }])).toEqual({ ok: false, texto: 'Subió 2 de 3. No se pudo subir: a.pdf' });
+    expect(resumenDeSubida(0, [{ nombre: 'a.pdf' }, { nombre: 'b.pdf' }])).toEqual({ ok: false, texto: 'No se pudo subir: a.pdf, b.pdf' });
   });
 });

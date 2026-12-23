@@ -17,10 +17,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { adminFetch } from '@/lib/api';
+import AdjuntarDocumentos, { subirDocumentos } from './AdjuntarDocumentos';
 import {
-  ACCION_HACIA, COLOR_ESTADO_CUENTA, DOCUMENTO_MAX_MB, ETIQUETA_ESTADO_CUENTA, MIMES_DE_DOCUMENTO, TIPOS_DE_DOCUMENTO,
-  borradorDeCuenta, cuerpoDeCuenta, einValido, etiquetaDeDocumento, pideMotivo, puedeEditarEmpresas, puedeVerDatosFiscales, tamanoLegible,
-  type BorradorCuenta, type Cuenta, type CuentaEnLista, type EstadoCuenta, type FichaDeCuenta, type TipoDeDocumento,
+  ACCION_HACIA, COLOR_ESTADO_CUENTA, ETIQUETA_ESTADO_CUENTA,
+  borradorDeCuenta, cuerpoDeCuenta, einValido, etiquetaDeDocumento, pideMotivo, puedeEditarEmpresas, puedeVerDatosFiscales,
+  resumenDeSubida, tamanoLegible,
+  type ArchivoPorSubir, type BorradorCuenta, type Cuenta, type CuentaEnLista, type EstadoCuenta, type FichaDeCuenta,
 } from '@/lib/corporateAccounts';
 import { ETIQUETA_ESTADO, type EstadoCampana } from '@/lib/campaigns';
 import {
@@ -195,6 +197,11 @@ function DialogoDeCuenta({ cuenta, onClose, onGuardada }: {
   const [b, setB] = useState<BorradorCuenta>(() => borradorDeCuenta(cuenta));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+  // Documentos que se suben justo después de registrar la empresa (solo al crearla; en la
+  // ficha se adjuntan igual).
+  const [docs, setDocs] = useState<ArchivoPorSubir[]>([]);
+  const [subiendoId, setSubiendoId] = useState<string | null>(null);
+  const [progreso, setProgreso] = useState('');
   useEscape(onClose, !guardando);
 
   const einMal = b.ein.trim() !== '' && !einValido(b.ein);
@@ -208,12 +215,26 @@ function DialogoDeCuenta({ cuenta, onClose, onGuardada }: {
         method: editando ? 'PATCH' : 'POST',
         body: JSON.stringify(cuerpoDeCuenta(b)),
       });
-      onGuardada(r.account as Cuenta);
+      const guardada = r.account as Cuenta;
+      // La empresa ya existe: si algún documento falla no se pierde nada, queda para subirlo
+      // desde la ficha, que es donde se abre a continuación.
+      if (!editando && docs.length > 0) {
+        const res = await subirDocumentos(guardada.id, docs, (hechos, total, actual) => {
+          setSubiendoId(actual.id);
+          setProgreso(`Subiendo ${hechos + 1} de ${total}…`);
+        });
+        const resumen = resumenDeSubida(res.subidos, res.fallidos);
+        if (resumen.ok) toast.success(resumen.texto);
+        else toast.error(`${resumen.texto}. La empresa quedó registrada: súbelos desde su ficha.`);
+      }
+      onGuardada(guardada);
     } catch (err) {
       const data = (err as { data?: { field?: string } }).data;
       setError({ message: mensaje(err, 'No se pudo guardar'), field: data?.field });
     } finally {
       setGuardando(false);
+      setSubiendoId(null);
+      setProgreso('');
     }
   }
 
@@ -247,7 +268,11 @@ function DialogoDeCuenta({ cuenta, onClose, onGuardada }: {
                   <Lock className="h-3 w-3" /> Se guarda cifrado. Sólo owner y finance pueden verlo completo.
                 </span>
               )}
-              {ayuda && <span className="mt-1 block text-[11px] font-normal text-gray-400">{ayuda}</span>}
+              {ayuda && (
+                <span className="mt-1 block text-[11px] font-normal text-gray-400">
+                  {k === 'agreementSignedOn' && !editando ? 'Adjunta el acuerdo firmado abajo, en Documentos.' : ayuda}
+                </span>
+              )}
             </label>
           ))}
           <label className="block text-[12px] font-medium text-gray-600 sm:col-span-2">
@@ -255,6 +280,13 @@ function DialogoDeCuenta({ cuenta, onClose, onGuardada }: {
             <textarea value={b.notes} onChange={(e) => setB((x) => ({ ...x, notes: e.target.value }))} rows={2} maxLength={2000}
               className={`${clase('notes')} resize-none`} />
           </label>
+          {!editando && (
+            <div className="sm:col-span-2">
+              <p className="text-[12px] font-medium text-gray-600">Documentos <span className="font-normal text-gray-400">(opcional)</span></p>
+              <p className="mb-2 text-[11px] text-gray-400">W-9, acuerdo firmado, registro… Puedes elegir varios; se suben al registrar la empresa.</p>
+              <AdjuntarDocumentos items={docs} onChange={setDocs} subiendoId={subiendoId} disabled={guardando} />
+            </div>
+          )}
           {error && (
             <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-100 bg-red-50 px-3 py-2.5 text-[13px] text-red-700 sm:col-span-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error.message}
@@ -267,7 +299,7 @@ function DialogoDeCuenta({ cuenta, onClose, onGuardada }: {
             <button type="button" onClick={onClose} disabled={guardando} className="btn-outline text-[13px]">Cancelar</button>
             <button type="submit" disabled={guardando || !b.legalName.trim() || einMal} className="btn-primary flex items-center gap-2 text-[13px] disabled:opacity-50">
               {guardando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {editando ? 'Guardar cambios' : 'Registrar'}
+              {guardando && progreso ? progreso : editando ? 'Guardar cambios' : docs.length > 0 ? `Registrar y subir ${docs.length}` : 'Registrar'}
             </button>
           </div>
         </div>
@@ -467,7 +499,7 @@ function FichaDeEmpresa({ id, rol, onClose, onEditar, onCambio }: {
                   ))}
                   {docs.length === 0 && <li className="px-3 py-4 text-center text-gray-400">Sin documentos.</li>}
                 </ul>
-                {puedeEditar && <SubirDocumento cuentaId={id} onSubido={refrescar} />}
+                {puedeEditar && <SubirDocumentos cuentaId={id} onSubido={refrescar} />}
               </section>
 
               {/* ── Campañas ── */}
@@ -542,60 +574,42 @@ function ConfirmarEstado({ cuenta, hacia, ocupado, onClose, onConfirmar }: {
 }
 
 /**
- * Subir un documento: el archivo va directo al almacenamiento con un permiso
- * firmado (no pasa por la API) y después se registra en la empresa.
+ * Subir documentos a una empresa ya registrada: se eligen varios, cada uno con su tipo, y se
+ * suben uno tras otro. Los que fallan se quedan en la lista, con su motivo, para reintentarlos.
  */
-function SubirDocumento({ cuentaId, onSubido }: { cuentaId: string; onSubido: () => void }) {
-  const [tipo, setTipo] = useState<TipoDeDocumento>('agreement');
-  const [archivo, setArchivo] = useState<File | null>(null);
+function SubirDocumentos({ cuentaId, onSubido }: { cuentaId: string; onSubido: () => void }) {
+  const [items, setItems] = useState<ArchivoPorSubir[]>([]);
   const [subiendo, setSubiendo] = useState(false);
-  const [clave, setClave] = useState(0);
+  const [subiendoId, setSubiendoId] = useState<string | null>(null);
+  const [progreso, setProgreso] = useState('');
 
   async function subir() {
-    if (!archivo) return;
-    if (!MIMES_DE_DOCUMENTO.includes(archivo.type)) { toast.error('El documento tiene que ser PDF o imagen (JPG, PNG, WebP).'); return; }
-    if (archivo.size > DOCUMENTO_MAX_MB * 1024 * 1024) { toast.error(`El documento no puede pasar de ${DOCUMENTO_MAX_MB} MB.`); return; }
+    if (items.length === 0) return;
     setSubiendo(true);
-    try {
-      const permiso = await adminFetch(`/corporate-accounts/${cuentaId}/documents/upload-url`, {
-        method: 'POST',
-        body: JSON.stringify({ mimeType: archivo.type, size: archivo.size }),
-      }) as { uploadUrl: string; path: string; headers: Record<string, string> };
-      // Esta petición no lleva el token del panel: la autoriza la URL firmada.
-      const res = await fetch(permiso.uploadUrl, { method: 'PUT', headers: permiso.headers, body: archivo });
-      if (!res.ok) throw new Error('No se pudo subir el archivo.');
-      await adminFetch(`/corporate-accounts/${cuentaId}/documents`, {
-        method: 'POST',
-        body: JSON.stringify({ kind: tipo, fileName: archivo.name, path: permiso.path }),
-      });
-      toast.success(`${etiquetaDeDocumento(tipo)} subido`);
-      setArchivo(null);
-      setClave((k) => k + 1);
-      onSubido();
-    } catch (e) {
-      toast.error(mensaje(e, 'No se pudo subir el documento'));
-    } finally {
-      setSubiendo(false);
-    }
+    setItems(items.map((x) => ({ ...x, error: undefined })));
+    const r = await subirDocumentos(cuentaId, items, (hechos, total, actual) => {
+      setSubiendoId(actual.id);
+      setProgreso(`Subiendo ${hechos + 1} de ${total}…`);
+    });
+    setSubiendo(false);
+    setSubiendoId(null);
+    setProgreso('');
+    const motivos = new Map(r.fallidos.map((f) => [f.id, f.mensaje]));
+    setItems(items.filter((x) => motivos.has(x.id)).map((x) => ({ ...x, error: motivos.get(x.id) })));
+    const resumen = resumenDeSubida(r.subidos, r.fallidos);
+    if (resumen.ok) toast.success(resumen.texto); else toast.error(resumen.texto);
+    if (r.subidos > 0) onSubido();
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-gray-200 p-3">
-      <label className="block text-[11px] font-medium text-gray-500">
-        Tipo
-        <select value={tipo} onChange={(e) => setTipo(e.target.value as TipoDeDocumento)}
-          className="mt-1 block rounded-lg border border-gray-200 px-2 py-1.5 text-[12px]">
-          {TIPOS_DE_DOCUMENTO.map((t) => <option key={t.id} value={t.id}>{t.etiqueta}</option>)}
-        </select>
-      </label>
-      <label className="block min-w-0 grow text-[11px] font-medium text-gray-500">
-        Archivo (PDF o imagen, hasta {DOCUMENTO_MAX_MB} MB)
-        <input key={clave} type="file" accept={MIMES_DE_DOCUMENTO.join(',')} onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
-          className="mt-1 block w-full text-[12px] file:mr-2 file:rounded-md file:border-0 file:bg-gray-100 file:px-2 file:py-1" />
-      </label>
-      <button onClick={subir} disabled={!archivo || subiendo} className="btn-primary flex items-center gap-1.5 text-xs disabled:opacity-50">
-        {subiendo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} Subir
-      </button>
+    <div className="space-y-2 rounded-lg border border-dashed border-gray-200 p-3">
+      <AdjuntarDocumentos items={items} onChange={setItems} subiendoId={subiendoId} disabled={subiendo} />
+      {items.length > 0 && (
+        <button onClick={subir} disabled={subiendo} className="btn-primary flex items-center gap-1.5 text-xs disabled:opacity-50">
+          {subiendo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+          {subiendo ? progreso : `Subir ${items.length} ${items.length === 1 ? 'documento' : 'documentos'}`}
+        </button>
+      )}
     </div>
   );
 }

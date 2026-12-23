@@ -131,6 +131,89 @@ export function tamanoLegible(bytes: number | null | undefined): string {
   return `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// ── Adjuntar varios documentos ──────────────────────────────────────────────
+
+/** Lo mínimo que se necesita de un `File`: así se prueba sin navegador. */
+export interface ArchivoLike { name: string; type: string; size: number; lastModified?: number }
+
+/** Un documento elegido y aún por subir, con el tipo que se le asignó. */
+export interface ArchivoPorSubir<F extends ArchivoLike = File> {
+  id: string;
+  file: F;
+  tipo: TipoDeDocumento;
+  /** Por qué falló la última subida; el documento sigue en la lista para reintentarlo. */
+  error?: string;
+}
+
+/** Tope por tanda: más que esto es casi seguro un error al elegir, y alarga la espera. */
+export const MAX_DOCUMENTOS_POR_TANDA = 10;
+
+/**
+ * El tipo más probable según cómo se llama el archivo, para no obligar a elegirlo en cada uno.
+ * Es solo una sugerencia: el administrador lo cambia en la fila. Lo que no se reconoce es «Otro».
+ */
+export function tipoSugerido(nombre: string): TipoDeDocumento {
+  const n = nombre.toLowerCase();
+  if (/(^|[^a-z0-9])w-?9([^a-z0-9]|$)/.test(n)) return 'w9';
+  if (/agreement|acuerdo|contrato|contract/.test(n)) return 'agreement';
+  if (/sunbiz|registr|incorporation|articles/.test(n)) return 'registration';
+  if (/(^|[^a-z0-9])(ein|cp ?-?575|147c)([^a-z0-9]|$)|irs/.test(n)) return 'ein_letter';
+  return 'other';
+}
+
+/** `null` si el servidor lo aceptará; si no, el motivo en palabras. */
+export function errorDeArchivo(a: Pick<ArchivoLike, 'type' | 'size'>): string | null {
+  if (!MIMES_DE_DOCUMENTO.includes(a.type)) return 'tiene que ser PDF o imagen (JPG, PNG, WebP)';
+  if (!(a.size > 0)) return 'está vacío';
+  if (a.size > DOCUMENTO_MAX_MB * 1024 * 1024) return `pasa de ${DOCUMENTO_MAX_MB} MB`;
+  return null;
+}
+
+const mismoArchivo = (a: ArchivoLike, b: ArchivoLike) =>
+  a.name === b.name && a.size === b.size && (a.lastModified ?? 0) === (b.lastModified ?? 0);
+
+/**
+ * Suma archivos elegidos a la lista, sin tocar los que ya estaban. Se queda con los válidos y
+ * devuelve aparte los rechazados con su motivo, para decírselo al usuario en vez de callarlos:
+ * formato o tamaño que el servidor no acepta, el mismo archivo dos veces, o pasarse del tope.
+ */
+export function agregarArchivos<F extends ArchivoLike>(
+  actuales: ArchivoPorSubir<F>[],
+  nuevos: F[],
+  nuevoId: () => string,
+): { lista: ArchivoPorSubir<F>[]; rechazados: { nombre: string; motivo: string }[] } {
+  const lista = [...actuales];
+  const rechazados: { nombre: string; motivo: string }[] = [];
+  for (const file of nuevos) {
+    const motivo = errorDeArchivo(file);
+    if (motivo) { rechazados.push({ nombre: file.name, motivo }); continue; }
+    if (lista.some((x) => mismoArchivo(x.file, file))) { rechazados.push({ nombre: file.name, motivo: 'ya está en la lista' }); continue; }
+    if (lista.length >= MAX_DOCUMENTOS_POR_TANDA) {
+      rechazados.push({ nombre: file.name, motivo: `solo caben ${MAX_DOCUMENTOS_POR_TANDA} a la vez` });
+      continue;
+    }
+    lista.push({ id: nuevoId(), file, tipo: tipoSugerido(file.name) });
+  }
+  return { lista, rechazados };
+}
+
+/** «a.pdf (pasa de 15 MB), b.txt (tiene que ser PDF o imagen…)» */
+export const textoDeRechazados = (r: { nombre: string; motivo: string }[]): string =>
+  r.map((x) => `${x.nombre} (${x.motivo})`).join(', ');
+
+/** Qué decir al terminar una tanda: cuántos subieron y cuáles no. */
+export function resumenDeSubida(subidos: number, fallidos: { nombre: string }[]): { ok: boolean; texto: string } {
+  const plural = (n: number) => (n === 1 ? 'documento' : 'documentos');
+  if (fallidos.length === 0) return { ok: true, texto: `${subidos} ${plural(subidos)} subido${subidos === 1 ? '' : 's'}` };
+  const quedan = fallidos.map((f) => f.nombre).join(', ');
+  return {
+    ok: false,
+    texto: subidos > 0
+      ? `Subió ${subidos} de ${subidos + fallidos.length}. No se pudo subir: ${quedan}`
+      : `No se pudo subir: ${quedan}`,
+  };
+}
+
 // ── Formulario ──────────────────────────────────────────────────────────────
 
 export interface BorradorCuenta {
