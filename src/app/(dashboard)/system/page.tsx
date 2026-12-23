@@ -365,50 +365,58 @@ export default function System() {
       {/* Espacio usado en Supabase: base de datos y archivos frente al límite del plan */}
       <EspacioSupabase space={stats.space} onGuardado={loadData} />
 
-      {/* Recursos del contenedor */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-gray-500">Memoria en uso</p>
-            <MemoryStick className="w-4 h-4 text-gray-300" />
-          </div>
-          <p className="text-xl font-bold text-gray-900">{stats.memory.usedMb.toFixed(0)} MB</p>
-          <p className="text-[11px] text-gray-400 mt-0.5">
-            {stats.memory.limitMb > 0
-              ? `${stats.memory.percent.toFixed(1)}% de ${stats.memory.limitMb} MB`
-              : 'límite del contenedor no informado'}
+      {/* Recursos del contenedor de la API (no del Supabase) */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="text-sm font-semibold text-gray-800">Servidor de la API</h2>
+          <p className="text-[11px] text-gray-400">
+            Es el contenedor de la API, no el de Supabase: su memoria, CPU y Disk IO solo se ven en el panel de Supabase
           </p>
-          <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-            <div
-              className={`h-full ${USAGE_BAR[memTone]} rounded-full transition-all duration-700`}
-              style={{ width: `${Math.min(100, stats.memory.percent)}%` }}
-            />
-          </div>
-          {stats.memory.heapUsedMb != null && (
-            <p className="text-[10px] text-gray-400 mt-2">
-              Heap V8: {stats.memory.heapUsedMb} / {stats.memory.heapTotalMb} MB · diagnóstico, no capacidad
-            </p>
-          )}
         </div>
-
-        <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-gray-500">Uso de CPU</p>
-            <Cpu className="w-4 h-4 text-gray-300" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-gray-500">Memoria de la API</p>
+              <MemoryStick className="w-4 h-4 text-gray-300" />
+            </div>
+            <p className="text-xl font-bold text-gray-900">{stats.memory.usedMb.toFixed(0)} MB</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              {stats.memory.limitMb > 0
+                ? `${stats.memory.percent.toFixed(1)}% de ${stats.memory.limitMb} MB`
+                : 'límite del contenedor no informado'}
+            </p>
+            <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full ${USAGE_BAR[memTone]} rounded-full transition-all duration-700`}
+                style={{ width: `${Math.min(100, stats.memory.percent)}%` }}
+              />
+            </div>
+            {stats.memory.heapUsedMb != null && (
+              <p className="text-[10px] text-gray-400 mt-2">
+                Heap V8: {stats.memory.heapUsedMb} / {stats.memory.heapTotalMb} MB · diagnóstico, no capacidad
+              </p>
+            )}
           </div>
-          <p className="text-xl font-bold text-gray-900">
-            {stats.cpu.percent == null ? '—' : `${stats.cpu.percent.toFixed(1)}%`}
-          </p>
-          <p className="text-[11px] text-gray-400 mt-0.5">
-            {stats.cpu.percent == null
-              ? 'esperando segunda muestra'
-              : `de ${stats.cpu.vcpu} vCPU asignado`}
-          </p>
-          <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-            <div
-              className={`h-full ${USAGE_BAR[cpuTone]} rounded-full transition-all duration-700`}
-              style={{ width: `${Math.min(100, stats.cpu.percent ?? 0)}%` }}
-            />
+
+          <div className="bg-white rounded-xl border border-gray-100 p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-gray-500">CPU de la API</p>
+              <Cpu className="w-4 h-4 text-gray-300" />
+            </div>
+            <p className="text-xl font-bold text-gray-900">
+              {stats.cpu.percent == null ? '—' : `${stats.cpu.percent.toFixed(1)}%`}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              {stats.cpu.percent == null
+                ? 'esperando segunda muestra'
+                : `de ${stats.cpu.vcpu} vCPU asignado`}
+            </p>
+            <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full ${USAGE_BAR[cpuTone]} rounded-full transition-all duration-700`}
+                style={{ width: `${Math.min(100, stats.cpu.percent ?? 0)}%` }}
+              />
+            </div>
           </div>
         </div>
       </div>

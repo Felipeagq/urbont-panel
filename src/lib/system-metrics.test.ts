@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mapSystemStats, mapSpaceUsage, formatMb, statusMeta, usageTone, hace, formatUptime } from './system-metrics';
+import { mapSystemStats, mapSpaceUsage, filasDeBase, formatMb, statusMeta, usageTone, hace, formatUptime } from './system-metrics';
 
 /**
  * Los cuatro indicadores inventados de la pantalla Sistema (memoria al 85%, CPU
@@ -375,6 +375,40 @@ describe('espacio en Supabase (campo `storage` de /system)', () => {
     expect(r.database).toEqual({ usedMb: 2048, limitMb: 8192, percent: 25, topTables: ESPACIO.database.topTables });
     expect(r.files).toEqual({ usedMb: 100, limitMb: 102400, percent: 0.1, buckets: ESPACIO.storage.buckets });
     expect(r.measuredAt).toBe('2026-12-22T17:00:00.000Z');
+  });
+
+  it('un backend nuevo manda el desglose (todas las bases, WAL, resto) y se conserva', () => {
+    const r = mapSpaceUsage({
+      ...ESPACIO,
+      database: { ...ESPACIO.database, usedMb: 189.2, databaseMb: 61.2, walMb: 128, otherMb: 52.2 },
+    })!;
+    expect(r.database).toMatchObject({ usedMb: 189.2, databaseMb: 61.2, walMb: 128, otherMb: 52.2 });
+  });
+
+  it('un WAL que el backend no pudo leer llega como null; un backend anterior no manda ningún campo nuevo', () => {
+    expect(mapSpaceUsage({ ...ESPACIO, database: { ...ESPACIO.database, databaseMb: 61.2, walMb: null, otherMb: 0 } })!.database?.walMb).toBeNull();
+    const viejo = mapSpaceUsage(ESPACIO)!.database!;
+    expect(viejo).not.toHaveProperty('databaseMb');
+    expect(viejo).not.toHaveProperty('walMb');
+    expect(viejo).not.toHaveProperty('otherMb');
+  });
+
+  it('el desglose suma el total: tablas + «Otros» + WAL (antes la lista parecía no cuadrar)', () => {
+    const base = mapSpaceUsage({
+      ...ESPACIO,
+      database: { usedMb: 189.2, limitMb: 8192, percent: 2.3, databaseMb: 61.2, walMb: 128, otherMb: 52.2,
+        topTables: [{ name: 'cities', mb: 8 }, { name: 'rides', mb: 1 }] },
+    })!.database;
+    const filas = filasDeBase(base);
+    expect(filas.map((f) => f.nombre)).toEqual(['cities', 'rides', 'Otros', 'WAL']);
+    expect(Math.round(filas.reduce((s, f) => s + f.mb, 0) * 10) / 10).toBe(189.2);
+  });
+
+  it('con un backend anterior, o sin WAL ni resto, el desglose son solo las tablas', () => {
+    expect(filasDeBase(mapSpaceUsage(ESPACIO)!.database).map((f) => f.nombre)).toEqual(['rides', 'ride_logs']);
+    const sinWal = mapSpaceUsage({ ...ESPACIO, database: { ...ESPACIO.database, databaseMb: 1100, walMb: null, otherMb: 0 } })!.database;
+    expect(filasDeBase(sinWal).map((f) => f.nombre)).toEqual(['rides', 'ride_logs']);
+    expect(filasDeBase(null)).toEqual([]);
   });
 
   it('un bloque que no se pudo medir queda null y conserva su motivo', () => {

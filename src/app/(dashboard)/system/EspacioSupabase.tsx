@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Database, HardDrive, Pencil, Check, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFetch } from '@/lib/api';
-import { formatMb, hace, usageTone, type Tone, type SpaceUsage } from '@/lib/system-metrics';
+import { filasDeBase, formatMb, hace, usageTone, type Tone, type SpaceUsage } from '@/lib/system-metrics';
 
 const BARRA: Record<Tone, string> = {
   ok: 'bg-emerald-500', warn: 'bg-amber-500', error: 'bg-red-500', neutral: 'bg-gray-300',
@@ -69,6 +69,8 @@ export default function EspacioSupabase({ space, onGuardado }: { space: SpaceUsa
     error?: string;
     filas: Fila[];
     vacio: string;
+    /** Aclaración bajo el desglose: qué cuenta y qué no. */
+    nota?: string;
   }) => {
     const Icono = opts.icono;
     const { uso } = opts;
@@ -118,6 +120,7 @@ export default function EspacioSupabase({ space, onGuardado }: { space: SpaceUsa
             ) : (
               <p className="mt-3 text-[11px] text-gray-400">{opts.vacio}</p>
             )}
+            {opts.nota && <p className="mt-2 text-[10px] leading-snug text-gray-400">{opts.nota}</p>}
 
             <div className="mt-3 pt-3 border-t border-gray-100">
               {abierta ? (
@@ -179,8 +182,12 @@ export default function EspacioSupabase({ space, onGuardado }: { space: SpaceUsa
           icono: Database,
           uso: space.database,
           error: space.errors.database,
-          filas: (space.database?.topTables ?? []).map((t) => ({ nombre: t.name, mb: t.mb })),
+          filas: filasDeBase(space.database),
           vacio: 'Sin tablas en el esquema público.',
+          // Solo con el backend nuevo, que es el que mide todas las bases y el WAL.
+          nota: space.database?.databaseMb != null
+            ? 'Cuenta todas las bases y el WAL, como el Disk de Supabase. No incluye «System» (archivos del servidor), que solo se ve en su panel.'
+            : undefined,
         })}
         {tarjeta({
           clave: 'storage_limit_mb',

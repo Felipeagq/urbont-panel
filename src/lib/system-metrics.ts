@@ -25,10 +25,17 @@ export interface SpaceBucket { name: string; mb: number; files: number }
 
 /** Espacio usado en Supabase frente al límite que el owner fijó (el del plan Pro por defecto). */
 export interface DatabaseSpace {
+  /** Lo que cuenta contra el límite: todas las bases del servidor + el WAL. */
   usedMb: number;
   limitMb: number;
   percent: number;
   topTables: SpaceTable[];
+  /** Solo los manda un backend nuevo. Todas las bases (`postgres` y plantillas), sin el WAL. */
+  databaseMb?: number;
+  /** El WAL; `null` si el backend no pudo leerlo. */
+  walMb?: number | null;
+  /** De `databaseMb`, lo que no son las tablas de `topTables` (catálogo, índices, plantillas). */
+  otherMb?: number;
 }
 export interface FilesSpace {
   usedMb: number;
@@ -217,6 +224,10 @@ export function mapSpaceUsage(raw: any): SpaceUsage | null {
       percent: num(raw.database.percent),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       topTables: lista(raw.database.topTables).map((t: any) => ({ name: String(t?.name ?? ''), mb: num(t?.mb) })).filter((t) => t.name),
+      // Un backend anterior no los manda: quedan fuera, no en 0, para no dibujar filas inventadas.
+      ...(raw.database.databaseMb != null ? { databaseMb: num(raw.database.databaseMb) } : {}),
+      ...(raw.database.walMb !== undefined ? { walMb: raw.database.walMb == null ? null : num(raw.database.walMb) } : {}),
+      ...(raw.database.otherMb != null ? { otherMb: num(raw.database.otherMb) } : {}),
     } : null,
     files: raw.storage && typeof raw.storage === 'object' ? {
       usedMb: num(raw.storage.usedMb),
@@ -231,6 +242,23 @@ export function mapSpaceUsage(raw: any): SpaceUsage | null {
     },
     measuredAt: typeof raw.measuredAt === 'string' ? raw.measuredAt : null,
   };
+}
+
+export interface FilaDeEspacio { nombre: string; detalle?: string; mb: number }
+
+/**
+ * Tablas pesadas, y lo que falta para llegar al total: sin estas dos filas la lista sumaba
+ * una fracción de lo que dice la tarjeta y parecía que no cuadraba. Con un backend anterior,
+ * que no manda esos campos, quedan solo las tablas.
+ */
+export function filasDeBase(base: DatabaseSpace | null): FilaDeEspacio[] {
+  if (!base) return [];
+  const filas: FilaDeEspacio[] = base.topTables.map((t) => ({ nombre: t.name, mb: t.mb }));
+  if (base.otherMb != null && base.otherMb > 0) {
+    filas.push({ nombre: 'Otros', detalle: 'catálogo, índices y plantillas', mb: base.otherMb });
+  }
+  if (base.walMb != null) filas.push({ nombre: 'WAL', detalle: 'registro de escrituras', mb: base.walMb });
+  return filas;
 }
 
 /** 1536 → «1.5 GB»; 800 → «800 MB». Un decimal solo en GB. */
