@@ -41,12 +41,16 @@ export function etiquetaDeServicios(tipos: readonly TipoDeServicio[] | null | un
 export interface Campana {
   id: string;
   code: string;
+  /** La empresa registrada (Corporate Accounts). `null` en las campañas anteriores. */
+  accountId: string | null;
   companyName: string;
   eventName: string | null;
   /** En %, como se teclea. */
   discountPct: number;
   retentionPct: number;
   companyRebatePct: number;
+  /** Quién asume el descuento, derivado de companyRebatePct por el servidor. */
+  costBearer?: 'urbont' | 'company' | 'shared';
   startsAt: string | null;
   expiresAt: string | null;
   maxServices: number | null;
@@ -68,6 +72,8 @@ export interface Resumen {
   charged: number;
   driverPayouts: number;
   urbontRetained: number;
+  /** Lo que las empresas le devuelven a Urbont: hay que facturárselo. */
+  companyOwes?: number;
   margin: number;
   marginPct: number;
   belowMin: number;
@@ -107,11 +113,16 @@ export const usd = (n: number | null | undefined): string => FORMATO_USD.format(
 export const pct = (n: number | null | undefined): string =>
   `${(Number(n) || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 })} %`;
 
+/**
+ * Los nombres que pidió el cliente: activar, suspender o cancelar el código.
+ * En la base siguen siendo `blocked` (suspendida, con motivo, se reanuda) e
+ * `inactive` (cancelada: es definitivo).
+ */
 export const ETIQUETA_ESTADO: Record<EstadoCampana, string> = {
   draft: 'Borrador',
   active: 'Activa',
-  blocked: 'Bloqueada',
-  inactive: 'Inactiva',
+  blocked: 'Suspendida',
+  inactive: 'Cancelada',
 };
 
 export const COLOR_ESTADO: Record<EstadoCampana, string> = {
@@ -155,6 +166,8 @@ export function vigencia(c: Pick<Campana, 'startsAt' | 'expiresAt'>): string {
 
 /** Todo en texto, como lo tienen los inputs. */
 export interface Borrador {
+  /** La empresa registrada; vacío = sin empresa (sólo campañas antiguas). */
+  accountId: string;
   companyName: string;
   eventName: string;
   code: string;
@@ -170,8 +183,11 @@ export interface Borrador {
   serviceTypes: TipoDeServicio[];
 }
 
+/** El descuento con el que arranca una campaña nueva (lo pidió el cliente). Se edita. */
+export const DESCUENTO_INICIAL = 20;
+
 export const borradorVacio = (): Borrador => ({
-  companyName: '', eventName: '', code: '', discountPct: '', retentionPct: '', companyRebatePct: '0',
+  accountId: '', companyName: '', eventName: '', code: '', discountPct: String(DESCUENTO_INICIAL), retentionPct: '', companyRebatePct: '0',
   startsAt: '', expiresAt: '', maxServices: '', maxPerUser: '', minMarginUsd: '', minMarginPct: '',
   serviceTypes: [...TODOS_LOS_SERVICIOS],
 });
@@ -189,6 +205,7 @@ const texto = (n: number | null | undefined) => (n === null || n === undefined ?
 
 export function borradorDeCampana(c: Campana): Borrador {
   return {
+    accountId: c.accountId ?? '',
     companyName: c.companyName,
     eventName: c.eventName ?? '',
     code: c.code,
@@ -213,8 +230,12 @@ export function borradorDeCampana(c: Campana): Borrador {
 export function cuerpoDelBorrador(b: Borrador): Record<string, unknown> {
   const fecha = (s: string) => (s.trim() ? new Date(s).toISOString() : null);
   const vacioANull = (s: string) => (s.trim() === '' ? null : s.trim());
+  // Con empresa, el nombre lo pone el servidor (el comercial de la empresa).
+  const empresa = b.accountId
+    ? { accountId: b.accountId }
+    : { accountId: null, companyName: b.companyName.trim() };
   return {
-    companyName: b.companyName.trim(),
+    ...empresa,
     eventName: b.eventName.trim() || null,
     code: b.code.trim().toUpperCase(),
     discountPct: vacioANull(b.discountPct),

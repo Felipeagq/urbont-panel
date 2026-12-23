@@ -17,7 +17,11 @@ import {
   borradorDeCampana, borradorVacio, COLOR_SEMAFORO, cuerpoDelBorrador, pct, semaforo, tasasDelBorrador, TIPOS_DE_SERVICIO, usd,
   type Advertencia, type Borrador, type Campana, type Desglose, type TipoDeServicio,
 } from '@/lib/campaigns';
-import { AlertTriangle, Calculator, Loader2, X } from 'lucide-react';
+import {
+  ETIQUETA_ESTADO_CUENTA, OPCIONES_QUIEN_ASUME, quienAsume, rebateDe,
+  type CuentaEnLista, type QuienAsume,
+} from '@/lib/corporateAccounts';
+import { AlertTriangle, Calculator, Loader2, Sparkles, X } from 'lucide-react';
 
 interface Simulacion {
   breakdown: Desglose;
@@ -30,10 +34,12 @@ interface Simulacion {
 /** Los campos de texto del borrador (todos menos la lista de servicios). */
 type CampoDeTexto = Exclude<keyof Borrador, 'serviceTypes'>;
 
+/** Clave estable para `useEffect` (ver abajo). */
+const SIN_EMPRESAS: CuentaEnLista[] = [];
+
 const CAMPOS_NUMERO: Array<{ k: CampoDeTexto; label: string; sufijo?: string; prefijo?: string; ayuda?: string }> = [
   { k: 'discountPct', label: 'Descuento', sufijo: '%', ayuda: 'Sobre el recorrido (base + distancia + tiempo). Máx. 90 %.' },
-  { k: 'retentionPct', label: 'Retención de la campaña', sufijo: '%', ayuda: 'Sustituye a la comisión global en estos viajes. Máx. 50 %.' },
-  { k: 'companyRebatePct', label: 'Reembolso de la empresa', sufijo: '%', ayuda: 'Parte del descuento que la empresa devuelve a Urbont, si se pactó.' },
+  { k: 'retentionPct', label: 'Comisión de Urbont (retención)', sufijo: '%', ayuda: 'Sustituye a la comisión global en estos viajes. Máx. 50 %.' },
   { k: 'minMarginUsd', label: 'Margen mínimo por viaje', prefijo: '$', ayuda: 'Por debajo, el viaje queda marcado en el reporte.' },
   { k: 'minMarginPct', label: 'Margen mínimo', sufijo: '%', ayuda: 'Sobre la tarifa con descuento. Opcional.' },
   { k: 'maxServices', label: 'Máximo de servicios', ayuda: 'Total de la campaña. Vacío = sin límite.' },
@@ -56,6 +62,32 @@ export default function DialogoDeCampana({
   const [b, setB] = useState<Borrador>(() => (campana ? borradorDeCampana(campana) : borradorVacio()));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+  const [empresas, setEmpresas] = useState<CuentaEnLista[] | null>(null);
+  const [generando, setGenerando] = useState(false);
+  // La empresa sólo se cambia en borrador (el servidor responde ACCOUNT_LOCKED).
+  const empresaFija = editando && campana!.status !== 'draft';
+
+  useEffect(() => {
+    adminFetch('/corporate-accounts')
+      .then((r) => setEmpresas(r.accounts as CuentaEnLista[]))
+      .catch(() => setEmpresas(SIN_EMPRESAS));
+  }, []);
+
+  const empresa = empresas?.find((x) => x.id === b.accountId) ?? null;
+  const quien: QuienAsume = quienAsume(b.companyRebatePct);
+
+  async function generarCodigo() {
+    setGenerando(true);
+    try {
+      const nombre = empresa?.displayName ?? b.companyName;
+      const r = await adminFetch(`/campaigns/generate-code?name=${encodeURIComponent(nombre)}`);
+      setB((x) => ({ ...x, code: String(r.code) }));
+    } catch (err) {
+      setError({ message: err instanceof Error ? err.message : 'No se pudo generar el código', field: 'code' });
+    } finally {
+      setGenerando(false);
+    }
+  }
 
   // El simulador: un viaje de ejemplo que el admin puede cambiar.
   const [ride, setRide] = useState('100');
@@ -156,8 +188,20 @@ export default function DialogoDeCampana({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block text-[12px] font-medium text-gray-600">
                 Empresa
-                <input value={b.companyName} onChange={(e) => cambiar('companyName', e.target.value)} maxLength={120}
-                  placeholder="Hotel Ocean" autoFocus className={clase('companyName')} />
+                <select value={b.accountId} onChange={(e) => cambiar('accountId', e.target.value)} disabled={empresaFija || empresas === null}
+                  autoFocus className={clase('accountId')}>
+                  <option value="">{empresas === null ? 'Cargando…' : editando && !campana!.accountId ? `Sin empresa (${campana!.companyName})` : 'Elige una empresa registrada'}</option>
+                  {(empresas ?? []).map((x) => (
+                    <option key={x.id} value={x.id}>{x.displayName} · {ETIQUETA_ESTADO_CUENTA[x.status]}</option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-[11px] font-normal text-gray-400">
+                  {empresaFija
+                    ? 'La empresa sólo se cambia mientras la campaña está en borrador.'
+                    : empresa && empresa.status !== 'approved'
+                      ? 'Se puede preparar, pero no activar hasta que la empresa esté aprobada.'
+                      : 'Regístrala antes en la pestaña Empresas.'}
+                </span>
               </label>
               <label className="block text-[12px] font-medium text-gray-600">
                 Evento <span className="font-normal text-gray-400">(opcional)</span>
@@ -166,8 +210,15 @@ export default function DialogoDeCampana({
               </label>
               <label className="block text-[12px] font-medium text-gray-600">
                 Código
-                <input value={b.code} onChange={(e) => cambiar('code', e.target.value.toUpperCase())} maxLength={32}
-                  placeholder="OCEAN20" className={`${clase('code')} font-mono uppercase`} />
+                <div className="flex gap-2">
+                  <input value={b.code} onChange={(e) => cambiar('code', e.target.value.toUpperCase())} maxLength={32}
+                    placeholder="OCEAN20" className={`${clase('code')} font-mono uppercase`} />
+                  <button type="button" onClick={generarCodigo} disabled={generando || (!empresa && !b.companyName.trim())}
+                    title="Generar un código exclusivo para la empresa"
+                    className="mt-1 flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] text-gray-700 hover:bg-gray-50 disabled:opacity-40">
+                    {generando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Generar
+                  </button>
+                </div>
                 <span className="mt-1 block text-[11px] font-normal text-gray-400">3 a 32 letras, números, - o _. Lo teclea el pasajero.</span>
               </label>
               <div />
@@ -195,6 +246,35 @@ export default function DialogoDeCampana({
                 </label>
               ))}
             </div>
+
+            {/* ── Quién asume el costo del descuento ── */}
+            <fieldset>
+              <legend className="text-[12px] font-medium text-gray-600">¿Quién asume el costo del descuento?</legend>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {OPCIONES_QUIEN_ASUME.map((o) => (
+                  <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 hover:bg-gray-50 ${quien === o.id ? 'border-(--brand)' : 'border-gray-200'}`}>
+                    <input type="radio" name="quien-asume" checked={quien === o.id}
+                      onChange={() => cambiar('companyRebatePct', rebateDe(o.id, b.companyRebatePct))}
+                      className="mt-0.5 h-4 w-4 accent-(--brand)" />
+                    <span>
+                      <span className="block text-[13px] font-medium text-gray-800">{o.etiqueta}</span>
+                      <span className="block text-[11px] text-gray-400">{o.ayuda}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {quien === 'shared' && (
+                <label className="mt-2 block max-w-[14rem] text-[12px] font-medium text-gray-600">
+                  Parte que asume la empresa
+                  <div className="relative">
+                    <input value={b.companyRebatePct} onChange={(e) => cambiar('companyRebatePct', e.target.value)} inputMode="decimal"
+                      className={`${clase('companyRebatePct')} pr-8 tabular-nums`} />
+                    <span className="pointer-events-none absolute right-3 top-1/2 mt-0.5 -translate-y-1/2 text-[13px] text-gray-400">%</span>
+                  </div>
+                  <span className="mt-1 block text-[11px] font-normal text-gray-400">Del descuento. Se le factura a la empresa en el reporte contable.</span>
+                </label>
+              )}
+            </fieldset>
 
             {/* ── Servicios en los que vale el código ── */}
             <fieldset>
@@ -270,7 +350,7 @@ export default function DialogoDeCampana({
                 {d.valet > 0 && <Fila k="Valet" v={usd(d.valet)} />}
                 <Fila k="Urbont antes de procesar" v={usd(d.urbontCommission)} />
                 <Fila k={sim!.processing ? `Procesamiento (${pct(sim!.processing.percent)} + ${usd(sim!.processing.fixedUsd)})` : 'Procesamiento (efectivo)'} v={`−${usd(d.processing)}`} />
-                {d.rebate > 0 && <Fila k="Reembolso de la empresa" v={`+${usd(d.rebate)}`} />}
+                {d.rebate > 0 && <Fila k="Lo asume la empresa" v={`+${usd(d.rebate)}`} />}
                 <Fila k={`Margen (${pct(d.marginPct)})`} v={usd(d.margin)} fuerte />
               </div>
             )}
@@ -294,7 +374,7 @@ export default function DialogoDeCampana({
               className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-[13px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
               Cancelar
             </button>
-            <button type="submit" disabled={guardando || b.serviceTypes.length === 0} className="btn-primary flex items-center gap-2 text-[13px] disabled:opacity-50">
+            <button type="submit" disabled={guardando || b.serviceTypes.length === 0 || (!editando && !b.accountId)} className="btn-primary flex items-center gap-2 text-[13px] disabled:opacity-50">
               {guardando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {editando ? 'Guardar cambios' : 'Crear campaña'}
             </button>

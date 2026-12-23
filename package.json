@@ -22,13 +22,16 @@
     "@vis.gl/react-google-maps": "^1.10.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^0.545.0",
     "next": "15.5.24",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^2.15.4",
     "sonner": "^2.0.7",
-    "tailwind-merge": "^3.3.1"
+    "tailwind-merge": "^3.3.1",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",

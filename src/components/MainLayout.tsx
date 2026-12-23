@@ -37,7 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { name: 'inspections', label: 'Revisión de vehículos', href: '/inspections', icon: Camera,         roles: ['owner','support','operations'],                       group: 'ops' },
   { name: 'penalties',   label: 'Penalidades',      href: '/penalties',  icon: Scale,                roles: ['owner','support','operations'],                       group: 'ops' },
   { name: 'fares',       label: 'Tarifas',          href: '/fares',      icon: DollarSign,           roles: ['owner','developer','operations'],                     group: 'ops' },
-  { name: 'campaigns',   label: 'Descuentos corporativos', href: '/campaigns', icon: BadgePercent,   roles: ['owner','operations','finance'],                       group: 'ops' },
+  { name: 'campaigns',   label: 'Corporate Accounts & Discounts', href: '/campaigns', icon: BadgePercent,   roles: ['owner','operations','finance'],                       group: 'ops' },
   { name: 'zones',       label: 'Zonas',           href: '/zones',      icon: Globe2,               roles: ['owner','developer','operations'],                     group: 'ops' },
   { name: 'car-themes',  label: 'Carros del mapa',  href: '/car-themes', icon: Sparkles,             roles: ['owner','operations'],                                 group: 'ops' },
   { name: 'revenue',     label: 'Ingresos',         href: '/revenue',    icon: TrendingUp,           roles: ['owner','operations','analyst','finance'],             group: 'ops' },

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aInputFecha, borradorDeCampana, borradorVacio, cuerpoDelBorrador, etiquetaDeServicios, TODOS_LOS_SERVICIOS, puedeEditarCampanas, puedeVerCampanas,
+  ETIQUETA_ESTADO, aInputFecha, borradorDeCampana, borradorVacio, cuerpoDelBorrador, etiquetaDeServicios, TODOS_LOS_SERVICIOS, puedeEditarCampanas, puedeVerCampanas,
   semaforo, semaforoDeAdvertencias, tasasDelBorrador, usd, vigencia, type Campana,
 } from './campaigns';
 
 const CAMPANA: Campana = {
-  id: 'c1', code: 'OCEAN20', companyName: 'Hotel Ocean', eventName: null,
+  id: 'c1', code: 'OCEAN20', accountId: null, companyName: 'Hotel Ocean', eventName: null,
   discountPct: 20, retentionPct: 30, companyRebatePct: 0,
   startsAt: null, expiresAt: null, maxServices: null, maxPerUser: 2,
   minMarginUsd: 1, minMarginPct: null, discountBase: 'recorrido', serviceTypes: ['on_demand', 'scheduled', 'hourly', 'airport', 'valet'], status: 'active', blockReason: null,
@@ -96,5 +96,27 @@ describe('servicios de la campaña', () => {
   });
   it('una campaña sin la lista (servidor viejo) se edita como «todos»', () => {
     expect(borradorDeCampana({ ...CAMPANA, serviceTypes: [] }).serviceTypes).toEqual(TODOS_LOS_SERVICIOS);
+  });
+});
+
+describe('cuentas corporativas en la campaña', () => {
+  it('una campaña nueva arranca con el 20 % de descuento y sin empresa', () => {
+    expect(borradorVacio()).toMatchObject({ discountPct: '20', accountId: '' });
+  });
+
+  it('con empresa se manda su id y no el nombre: lo pone el servidor', () => {
+    const c = cuerpoDelBorrador({ ...borradorVacio(), accountId: 'a1', companyName: 'Escrito a mano' });
+    expect(c.accountId).toBe('a1');
+    expect('companyName' in c).toBe(false);
+  });
+
+  it('sin empresa (campañas antiguas) se manda el nombre y accountId null', () => {
+    const c = cuerpoDelBorrador(borradorDeCampana(CAMPANA));
+    expect(c).toMatchObject({ accountId: null, companyName: 'Hotel Ocean' });
+  });
+
+  it('los estados con los nombres del cliente: suspender y cancelar', () => {
+    expect(ETIQUETA_ESTADO.blocked).toBe('Suspendida');
+    expect(ETIQUETA_ESTADO.inactive).toBe('Cancelada');
   });
 });

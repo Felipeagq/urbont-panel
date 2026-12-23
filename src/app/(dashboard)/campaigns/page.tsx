@@ -1,12 +1,14 @@
 'use client';
 
 /**
- * Descuentos corporativos.
+ * Corporate Accounts & Discounts.
  *
- * Acuerdos con empresas, hoteles y eventos: un código con un % de descuento,
- * financiado con una retención propia de la campaña. Desde aquí se crean, se
- * editan (siempre, en cualquier estado), se activan, se bloquean para
- * renegociar y se ve si dejan o pierden dinero.
+ * Empresas, hoteles y eventos: la empresa se registra con su documentación y se
+ * verifica (pestaña Empresas); cada una tiene campañas con un código y un % de
+ * descuento, financiado con una retención propia (pestaña Campañas). Una
+ * campaña sólo se activa con la empresa aprobada. Se suspende con motivo y se
+ * reanuda; cancelarla es definitivo. El reporte contable es por empresa y
+ * período, exportable a Excel, CSV y PDF.
  *
  * Nada bloquea por el margen: activar una campaña que pierde se avisa y se pide
  * confirmación, pero la decisión es del admin. Bloquear también.
@@ -21,10 +23,12 @@ import {
   COLOR_ESTADO, COLOR_SEMAFORO, ETIQUETA_ESTADO, etiquetaDeServicios, pct, puedeEditarCampanas, puedeVerCampanas, semaforoDeAdvertencias, usd, vigencia,
   type Advertencia, type Campana, type CampanaConResumen,
 } from '@/lib/campaigns';
-import { AlertTriangle, BadgePercent, BarChart3, Loader2, Lock, Pencil, Play, Plus, Power, RefreshCw, Unlock } from 'lucide-react';
+import { AlertTriangle, BadgePercent, BarChart3, Ban, Loader2, Lock, Pause, Pencil, Play, Plus, Power, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import DialogoDeCampana from './DialogoDeCampana';
 import { ReporteDeCampana, ReportePorEmpresa } from './Reportes';
+import Empresas from './Empresas';
+import ReporteContable from './ReporteContable';
 
 interface Ajustes { enabled: boolean; taxPct: number; processing: { percent: number; fixedUsd: number }; bookingFee: number }
 
@@ -32,7 +36,7 @@ export default function CampaignsPage() {
   const { user, isLoading: authLoading } = useAuth();
   const puedeEditar = puedeEditarCampanas(user?.role);
 
-  const [tab, setTab] = useState<'lista' | 'reporte'>('lista');
+  const [tab, setTab] = useState<'empresas' | 'lista' | 'contable' | 'reporte'>('empresas');
   const [campanas, setCampanas] = useState<CampanaConResumen[] | null>(null);
   const [ajustes, setAjustes] = useState<Ajustes | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +60,7 @@ export default function CampaignsPage() {
 
   if (authLoading) return null;
   if (!puedeVerCampanas(user?.role)) {
-    return <p className="p-6 text-sm text-gray-500">No tienes acceso a los descuentos corporativos.</p>;
+    return <p className="p-6 text-sm text-gray-500">No tienes acceso a las cuentas corporativas.</p>;
   }
 
   async function accion(c: Campana, ruta: string, cuerpo?: unknown) {
@@ -106,11 +110,13 @@ export default function CampaignsPage() {
     <div className="space-y-5 p-6">
       <div className="flex flex-wrap items-center gap-3">
         <BadgePercent className="h-5 w-5 text-(--brand)" />
-        <h1 className="grow text-lg font-bold text-gray-900">Descuentos corporativos</h1>
-        <button onClick={cargar} className="btn-outline flex items-center gap-2 text-xs" disabled={cargando}>
-          <RefreshCw className={`h-3.5 w-3.5 ${cargando ? 'animate-spin' : ''}`} /> Actualizar
-        </button>
-        {puedeEditar && (
+        <h1 className="grow text-lg font-bold text-gray-900">Corporate Accounts & Discounts</h1>
+        {tab === 'lista' && (
+          <button onClick={cargar} className="btn-outline flex items-center gap-2 text-xs" disabled={cargando}>
+            <RefreshCw className={`h-3.5 w-3.5 ${cargando ? 'animate-spin' : ''}`} /> Actualizar
+          </button>
+        )}
+        {puedeEditar && tab === 'lista' && (
           <button onClick={() => setEditando('nueva')} className="btn-primary flex items-center gap-2 text-xs">
             <Plus className="h-3.5 w-3.5" /> Nueva campaña
           </button>
@@ -138,7 +144,7 @@ export default function CampaignsPage() {
       )}
 
       <div className="flex gap-1 border-b border-gray-200 text-[13px]">
-        {([['lista', 'Campañas'], ['reporte', 'Reporte por empresa']] as const).map(([k, label]) => (
+        {([['empresas', 'Empresas'], ['lista', 'Campañas y códigos'], ['contable', 'Reporte contable'], ['reporte', 'Rentabilidad por evento']] as const).map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`-mb-px border-b-2 px-3 py-2 font-medium ${tab === k ? 'border-(--brand) text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
             {label}
@@ -152,6 +158,8 @@ export default function CampaignsPage() {
         </div>
       )}
 
+      {tab === 'empresas' && <Empresas rol={user?.role} />}
+      {tab === 'contable' && <ReporteContable />}
       {tab === 'reporte' && <ReportePorEmpresa />}
 
       {tab === 'lista' && campanas && (
@@ -160,7 +168,7 @@ export default function CampaignsPage() {
             <thead className="bg-gray-50 text-left text-gray-500">
               <tr>
                 <th className="px-4 py-2.5">Empresa / evento</th><th>Código</th><th>Estado</th>
-                <th className="text-right">Descuento</th><th className="text-right">Retención</th><th>Vigencia</th>
+                <th className="text-right">Descuento</th><th className="text-right">Comisión</th><th>Vigencia</th>
                 <th className="text-right">Viajes</th><th className="text-right">Margen</th><th className="px-4 text-right">Acciones</th>
               </tr>
             </thead>
@@ -173,6 +181,10 @@ export default function CampaignsPage() {
                       <div className="font-medium text-gray-900">{c.companyName}</div>
                       {c.eventName && <div className="text-gray-500">{c.eventName}</div>}
                       <div className="mt-0.5 text-[11px] text-gray-400">{etiquetaDeServicios(c.serviceTypes)}</div>
+                      <div className="text-[11px] text-gray-400">
+                        Descuento asumido por {c.companyRebatePct >= 100 ? 'la empresa' : c.companyRebatePct > 0 ? `la empresa (${pct(c.companyRebatePct)}) y Urbont` : 'Urbont'}
+                      </div>
+                      {!c.accountId && <div className="mt-0.5 text-[11px] text-amber-700">Sin empresa registrada: no se puede activar</div>}
                       {c.status === 'blocked' && c.blockReason && (
                         <div className="mt-1 flex items-start gap-1 text-red-700"><Lock className="mt-0.5 h-3 w-3" /> {c.blockReason}</div>
                       )}
@@ -201,19 +213,19 @@ export default function CampaignsPage() {
                         {puedeEditar && (
                           <>
                             <Boton titulo="Editar" onClick={() => setEditando(c)}><Pencil className="h-3.5 w-3.5" /></Boton>
-                            {(c.status === 'draft' || c.status === 'inactive') && (
+                            {c.status === 'draft' && (
                               <Boton titulo="Activar" onClick={() => pedirActivar(c)}><Play className="h-3.5 w-3.5" /></Boton>
                             )}
                             {c.status === 'blocked' && (
-                              <Boton titulo="Desbloquear" onClick={() => accion(c, 'unblock')}><Unlock className="h-3.5 w-3.5" /></Boton>
+                              <Boton titulo="Reanudar" onClick={() => accion(c, 'unblock')}><Play className="h-3.5 w-3.5" /></Boton>
                             )}
-                            {c.status !== 'blocked' && (
-                              <Boton titulo="Bloquear para renegociar" onClick={() => setBloqueando(c)}><Lock className="h-3.5 w-3.5" /></Boton>
+                            {c.status === 'active' && (
+                              <Boton titulo="Suspender (renegociar)" onClick={() => setBloqueando(c)}><Pause className="h-3.5 w-3.5" /></Boton>
                             )}
                             {c.status !== 'inactive' && (
-                              <Boton titulo="Desactivar" onClick={() => {
-                                if (window.confirm(`¿Desactivar ${c.code}? Nadie podrá usarlo; se puede volver a activar.`)) accion(c, 'deactivate');
-                              }}><Power className="h-3.5 w-3.5" /></Boton>
+                              <Boton titulo="Cancelar el código" onClick={() => {
+                                if (window.confirm(`¿Cancelar ${c.code}? Nadie podrá usarlo y es definitivo: no se puede reactivar. Para un acuerdo nuevo, crea otra campaña.`)) accion(c, 'deactivate');
+                              }}><Ban className="h-3.5 w-3.5" /></Boton>
                             )}
                           </>
                         )}
@@ -291,16 +303,16 @@ function Modal({ titulo, onClose, children }: { titulo: string; onClose: () => v
 function DialogoDeBloqueo({ campana, onClose, onBloquear }: { campana: Campana; onClose: () => void; onBloquear: (motivo: string) => void }) {
   const [motivo, setMotivo] = useState('');
   return (
-    <Modal titulo={`Bloquear ${campana.code}`} onClose={onClose}>
+    <Modal titulo={`Suspender ${campana.code}`} onClose={onClose}>
       <p className="text-[13px] text-gray-600">
-        Mientras esté bloqueada nadie puede usar el código. Los viajes ya cobrados no cambian. Puedes editarla y desbloquearla cuando se renegocie.
+        Mientras esté suspendida nadie puede usar el código. Los viajes ya cobrados no cambian. Puedes editarla y reanudarla cuando se renegocie.
       </p>
       <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} maxLength={500} autoFocus
         placeholder="Motivo (lo verá el resto del equipo)"
         className="block w-full resize-none rounded-lg border border-gray-200 px-3 py-2 text-[13px] focus:outline-none focus:ring-2 focus:ring-(--brand)/30" />
       <div className="flex justify-end gap-2">
         <button onClick={onClose} className="btn-outline text-xs">Cancelar</button>
-        <button onClick={() => onBloquear(motivo.trim())} disabled={!motivo.trim()} className="btn-primary text-xs disabled:opacity-50">Bloquear</button>
+        <button onClick={() => onBloquear(motivo.trim())} disabled={!motivo.trim()} className="btn-primary text-xs disabled:opacity-50">Suspender</button>
       </div>
     </Modal>
   );
@@ -317,7 +329,7 @@ function ConfirmarActivacion({ campana, warnings, onClose, onConfirmar }: {
           <p key={i} className="flex items-start gap-1.5"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {w.message}</p>
         ))}
       </div>
-      <p className="text-[12px] text-gray-500">Puedes activarla igual: es tu decisión. Después se puede editar o bloquear en cualquier momento.</p>
+      <p className="text-[12px] text-gray-500">Puedes activarla igual: es tu decisión. Después se puede editar o suspender en cualquier momento.</p>
       <div className="flex justify-end gap-2">
         <button onClick={onClose} className="btn-outline text-xs">Cancelar</button>
         <button onClick={onConfirmar} className="btn-primary text-xs">Activar de todos modos</button>
