@@ -151,7 +151,7 @@ export default function ReporteContable() {
                 <tr key={`${f.accountId}-${f.period}-${i}`}>
                   <td className="px-4 py-2.5 whitespace-nowrap">{etiquetaDePeriodo(f.period)}</td>
                   <td className="py-2.5">
-                    <div className="font-medium text-gray-900">{f.displayName ?? <span className="text-gray-400">Sin empresa</span>}</div>
+                    <div className="font-medium text-gray-900">{f.displayName ?? <span className="text-gray-500">Promociones de Urbont <span className="text-gray-400">(sin empresa)</span></span>}</div>
                     {f.einLast4 && <div className="font-mono text-[11px] text-gray-400">EIN **-***{f.einLast4}</div>}
                   </td>
                   <td className="py-2.5 text-right">{f.rides}</td>

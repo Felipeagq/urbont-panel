@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ETIQUETA_ESTADO, aInputFecha, borradorDeCampana, borradorVacio, cuerpoDelBorrador, etiquetaDeServicios, TODOS_LOS_SERVICIOS, puedeEditarCampanas, puedeVerCampanas,
-  semaforo, semaforoDeAdvertencias, tasasDelBorrador, usd, vigencia, type Campana,
+  semaforo, semaforoDeAdvertencias, tasasDelBorrador, tipoDe, usd, vigencia, type Campana,
 } from './campaigns';
 
 const CAMPANA: Campana = {
@@ -113,6 +113,18 @@ describe('cuentas corporativas en la campaña', () => {
   it('sin empresa (campañas antiguas) se manda el nombre y accountId null', () => {
     const c = cuerpoDelBorrador(borradorDeCampana(CAMPANA));
     expect(c).toMatchObject({ accountId: null, companyName: 'Hotel Ocean' });
+  });
+
+  it('una promoción no manda empresa ni devolución, aunque el borrador las tenga', () => {
+    const c = cuerpoDelBorrador({ ...borradorVacio('promotion'), accountId: 'a1', companyRebatePct: '50', companyName: ' Navidad 2026 ' });
+    expect(c).toMatchObject({ kind: 'promotion', accountId: null, companyName: 'Navidad 2026', companyRebatePct: 0 });
+  });
+
+  it('el tipo va en el cuerpo y una campaña sin tipo (servidor viejo) es de empresa', () => {
+    expect(borradorVacio().kind).toBe('corporate');
+    expect(cuerpoDelBorrador(borradorVacio()).kind).toBe('corporate');
+    expect(tipoDe(CAMPANA)).toBe('corporate');
+    expect(borradorDeCampana({ ...CAMPANA, kind: 'promotion' }).kind).toBe('promotion');
   });
 
   it('los estados con los nombres del cliente: suspender y cancelar', () => {

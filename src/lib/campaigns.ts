@@ -38,9 +38,25 @@ export function etiquetaDeServicios(tipos: readonly TipoDeServicio[] | null | un
   return TIPOS_DE_SERVICIO.filter((t) => lista.includes(t.id)).map((t) => t.etiqueta).join(', ');
 }
 
+/**
+ * De quién es el código: de una empresa (se activa con la empresa aprobada) o una
+ * promoción de Urbont (Navidad, una temporada), sin empresa ni verificación y con
+ * el descuento a cargo de Urbont. En una promoción, `companyName` es su nombre.
+ */
+export type TipoDeCampana = 'corporate' | 'promotion';
+
+export const ETIQUETA_TIPO: Record<TipoDeCampana, string> = {
+  corporate: 'Empresa',
+  promotion: 'Promoción',
+};
+
+/** Un backend anterior a las promociones no manda el tipo: es de empresa. */
+export const tipoDe = (c: { kind?: TipoDeCampana }): TipoDeCampana => c.kind ?? 'corporate';
+
 export interface Campana {
   id: string;
   code: string;
+  kind?: TipoDeCampana;
   /** La empresa registrada (Corporate Accounts). `null` en las campañas anteriores. */
   accountId: string | null;
   companyName: string;
@@ -166,7 +182,8 @@ export function vigencia(c: Pick<Campana, 'startsAt' | 'expiresAt'>): string {
 
 /** Todo en texto, como lo tienen los inputs. */
 export interface Borrador {
-  /** La empresa registrada; vacío = sin empresa (sólo campañas antiguas). */
+  kind: TipoDeCampana;
+  /** La empresa registrada; vacío = sin empresa (una promoción, o una campaña antigua). */
   accountId: string;
   companyName: string;
   eventName: string;
@@ -186,8 +203,8 @@ export interface Borrador {
 /** El descuento con el que arranca una campaña nueva (lo pidió el cliente). Se edita. */
 export const DESCUENTO_INICIAL = 20;
 
-export const borradorVacio = (): Borrador => ({
-  accountId: '', companyName: '', eventName: '', code: '', discountPct: String(DESCUENTO_INICIAL), retentionPct: '', companyRebatePct: '0',
+export const borradorVacio = (kind: TipoDeCampana = 'corporate'): Borrador => ({
+  kind, accountId: '', companyName: '', eventName: '', code: '', discountPct: String(DESCUENTO_INICIAL), retentionPct: '', companyRebatePct: '0',
   startsAt: '', expiresAt: '', maxServices: '', maxPerUser: '', minMarginUsd: '', minMarginPct: '',
   serviceTypes: [...TODOS_LOS_SERVICIOS],
 });
@@ -205,6 +222,7 @@ const texto = (n: number | null | undefined) => (n === null || n === undefined ?
 
 export function borradorDeCampana(c: Campana): Borrador {
   return {
+    kind: tipoDe(c),
     accountId: c.accountId ?? '',
     companyName: c.companyName,
     eventName: c.eventName ?? '',
@@ -230,17 +248,20 @@ export function borradorDeCampana(c: Campana): Borrador {
 export function cuerpoDelBorrador(b: Borrador): Record<string, unknown> {
   const fecha = (s: string) => (s.trim() ? new Date(s).toISOString() : null);
   const vacioANull = (s: string) => (s.trim() === '' ? null : s.trim());
-  // Con empresa, el nombre lo pone el servidor (el comercial de la empresa).
-  const empresa = b.accountId
+  // Con empresa, el nombre lo pone el servidor (el comercial de la empresa). Una
+  // promoción no tiene empresa ni devolución: su nombre se teclea.
+  const promocion = b.kind === 'promotion';
+  const empresa = !promocion && b.accountId
     ? { accountId: b.accountId }
     : { accountId: null, companyName: b.companyName.trim() };
   return {
+    kind: b.kind,
     ...empresa,
     eventName: b.eventName.trim() || null,
     code: b.code.trim().toUpperCase(),
     discountPct: vacioANull(b.discountPct),
     retentionPct: vacioANull(b.retentionPct),
-    companyRebatePct: vacioANull(b.companyRebatePct) ?? 0,
+    companyRebatePct: promocion ? 0 : vacioANull(b.companyRebatePct) ?? 0,
     startsAt: fecha(b.startsAt),
     expiresAt: fecha(b.expiresAt),
     maxServices: vacioANull(b.maxServices),

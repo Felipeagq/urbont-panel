@@ -6,7 +6,9 @@
  * Empresas, hoteles y eventos: la empresa se registra con su documentación y se
  * verifica (pestaña Empresas); cada una tiene campañas con un código y un % de
  * descuento, financiado con una retención propia (pestaña Campañas). Una
- * campaña sólo se activa con la empresa aprobada. Se suspende con motivo y se
+ * campaña sólo se activa con la empresa aprobada. Las promociones (Navidad, una
+ * temporada) son códigos de Urbont sin empresa: se activan sin verificación y el
+ * descuento lo asume Urbont. Todas se suspenden con motivo y se
  * reanuda; cancelarla es definitivo. El reporte contable es por empresa y
  * período, exportable a Excel, CSV y PDF.
  *
@@ -20,10 +22,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { adminFetch } from '@/lib/api';
 import {
-  COLOR_ESTADO, COLOR_SEMAFORO, ETIQUETA_ESTADO, etiquetaDeServicios, pct, puedeEditarCampanas, puedeVerCampanas, semaforoDeAdvertencias, usd, vigencia,
-  type Advertencia, type Campana, type CampanaConResumen,
+  COLOR_ESTADO, COLOR_SEMAFORO, ETIQUETA_ESTADO, ETIQUETA_TIPO, etiquetaDeServicios, tipoDe, pct, puedeEditarCampanas, puedeVerCampanas, semaforoDeAdvertencias, usd, vigencia,
+  type Advertencia, type Campana, type CampanaConResumen, type TipoDeCampana,
 } from '@/lib/campaigns';
-import { AlertTriangle, BadgePercent, BarChart3, Ban, Loader2, Lock, Pause, Pencil, Play, Plus, Power, RefreshCw } from 'lucide-react';
+import { AlertTriangle, BadgePercent, BarChart3, Ban, Gift, Loader2, Lock, Pause, Pencil, Play, Plus, Power, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import DialogoDeCampana from './DialogoDeCampana';
 import { ReporteDeCampana, ReportePorEmpresa } from './Reportes';
@@ -42,7 +44,7 @@ export default function CampaignsPage() {
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
 
-  const [editando, setEditando] = useState<Campana | null | 'nueva'>(null);
+  const [editando, setEditando] = useState<Campana | null | { nueva: TipoDeCampana }>(null);
   const [reporte, setReporte] = useState<Campana | null>(null);
   const [bloqueando, setBloqueando] = useState<Campana | null>(null);
   const [activando, setActivando] = useState<{ campana: Campana; warnings: Advertencia[] } | null>(null);
@@ -117,9 +119,14 @@ export default function CampaignsPage() {
           </button>
         )}
         {puedeEditar && tab === 'lista' && (
-          <button onClick={() => setEditando('nueva')} className="btn-primary flex items-center gap-2 text-xs">
-            <Plus className="h-3.5 w-3.5" /> Nueva campaña
-          </button>
+          <>
+            <button onClick={() => setEditando({ nueva: 'promotion' })} className="btn-outline flex items-center gap-2 text-xs">
+              <Gift className="h-3.5 w-3.5" /> Nueva promoción
+            </button>
+            <button onClick={() => setEditando({ nueva: 'corporate' })} className="btn-primary flex items-center gap-2 text-xs">
+              <Plus className="h-3.5 w-3.5" /> Nueva campaña de empresa
+            </button>
+          </>
         )}
       </div>
 
@@ -167,7 +174,7 @@ export default function CampaignsPage() {
           <table className="w-full text-[12px]">
             <thead className="bg-gray-50 text-left text-gray-500">
               <tr>
-                <th className="px-4 py-2.5">Empresa / evento</th><th>Código</th><th>Estado</th>
+                <th className="px-4 py-2.5">Empresa o promoción</th><th>Código</th><th>Estado</th>
                 <th className="text-right">Descuento</th><th className="text-right">Comisión</th><th>Vigencia</th>
                 <th className="text-right">Viajes</th><th className="text-right">Margen</th><th className="px-4 text-right">Acciones</th>
               </tr>
@@ -178,13 +185,18 @@ export default function CampaignsPage() {
                 return (
                   <tr key={c.id} className="align-top">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-gray-900">{c.companyName}</div>
+                      <div className="flex items-center gap-1.5 font-medium text-gray-900">
+                        {c.companyName}
+                        {tipoDe(c) === 'promotion' && (
+                          <span className="badge-sm border-transparent bg-violet-50 text-violet-700">{ETIQUETA_TIPO.promotion}</span>
+                        )}
+                      </div>
                       {c.eventName && <div className="text-gray-500">{c.eventName}</div>}
                       <div className="mt-0.5 text-[11px] text-gray-400">{etiquetaDeServicios(c.serviceTypes)}</div>
                       <div className="text-[11px] text-gray-400">
                         Descuento asumido por {c.companyRebatePct >= 100 ? 'la empresa' : c.companyRebatePct > 0 ? `la empresa (${pct(c.companyRebatePct)}) y Urbont` : 'Urbont'}
                       </div>
-                      {!c.accountId && <div className="mt-0.5 text-[11px] text-amber-700">Sin empresa registrada: no se puede activar</div>}
+                      {tipoDe(c) === 'corporate' && !c.accountId && <div className="mt-0.5 text-[11px] text-amber-700">Sin empresa registrada: no se puede activar</div>}
                       {c.status === 'blocked' && c.blockReason && (
                         <div className="mt-1 flex items-start gap-1 text-red-700"><Lock className="mt-0.5 h-3 w-3" /> {c.blockReason}</div>
                       )}
@@ -235,7 +247,7 @@ export default function CampaignsPage() {
                 );
               })}
               {campanas.length === 0 && (
-                <tr><td colSpan={9} className="py-10 text-center text-gray-400">Todavía no hay campañas.</td></tr>
+                <tr><td colSpan={9} className="py-10 text-center text-gray-400">Todavía no hay campañas ni promociones.</td></tr>
               )}
             </tbody>
           </table>
@@ -244,7 +256,8 @@ export default function CampaignsPage() {
 
       {editando && ajustes && (
         <DialogoDeCampana
-          campana={editando === 'nueva' ? null : editando}
+          campana={'nueva' in editando ? null : editando}
+          tipoInicial={'nueva' in editando ? editando.nueva : undefined}
           bookingFee={ajustes.bookingFee}
           onClose={() => setEditando(null)}
           onGuardada={(c, w) => {

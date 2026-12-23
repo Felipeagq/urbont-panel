@@ -7,6 +7,9 @@
  * (`POST /campaigns/simulate`), que usa la misma cuenta con la que cobra. Así lo
  * que se ve es exactamente lo que va a pasar. Se pide al dejar de teclear.
  *
+ * Dos tipos: el código de una empresa registrada, o una promoción de Urbont
+ * (Navidad, una temporada) sin empresa, cuyo descuento asume Urbont entero.
+ *
  * Guardar nunca se bloquea por el margen: si pierde, se avisa y se guarda igual.
  * Bloquear la campaña es una decisión aparte, desde la lista.
  */
@@ -15,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { adminFetch } from '@/lib/api';
 import {
   borradorDeCampana, borradorVacio, COLOR_SEMAFORO, cuerpoDelBorrador, pct, semaforo, tasasDelBorrador, TIPOS_DE_SERVICIO, usd,
-  type Advertencia, type Borrador, type Campana, type Desglose, type TipoDeServicio,
+  type Advertencia, type Borrador, type Campana, type Desglose, type TipoDeCampana, type TipoDeServicio,
 } from '@/lib/campaigns';
 import {
   ETIQUETA_ESTADO_CUENTA, OPCIONES_QUIEN_ASUME, quienAsume, rebateDe,
@@ -32,7 +35,12 @@ interface Simulacion {
 }
 
 /** Los campos de texto del borrador (todos menos la lista de servicios). */
-type CampoDeTexto = Exclude<keyof Borrador, 'serviceTypes'>;
+type CampoDeTexto = Exclude<keyof Borrador, 'serviceTypes' | 'kind'>;
+
+const OPCIONES_TIPO: Array<{ id: TipoDeCampana; etiqueta: string; ayuda: string }> = [
+  { id: 'corporate', etiqueta: 'De una empresa', ayuda: 'Hotel, compañía o evento con acuerdo. Se activa con la empresa aprobada.' },
+  { id: 'promotion', etiqueta: 'Promoción de Urbont', ayuda: 'Navidad, Black Friday, una temporada. Sin empresa: el descuento lo asume Urbont.' },
+];
 
 /** Clave estable para `useEffect` (ver abajo). */
 const SIN_EMPRESAS: CuentaEnLista[] = [];
@@ -48,24 +56,28 @@ const CAMPOS_NUMERO: Array<{ k: CampoDeTexto; label: string; sufijo?: string; pr
 
 export default function DialogoDeCampana({
   campana,
+  tipoInicial = 'corporate',
   bookingFee,
   onClose,
   onGuardada,
 }: {
   campana: Campana | null;
+  /** El tipo de una campaña nueva. */
+  tipoInicial?: TipoDeCampana;
   /** El booking vigente, para el simulador. */
   bookingFee: number;
   onClose: () => void;
   onGuardada: (c: Campana, warnings: Advertencia[]) => void;
 }) {
   const editando = campana !== null;
-  const [b, setB] = useState<Borrador>(() => (campana ? borradorDeCampana(campana) : borradorVacio()));
+  const [b, setB] = useState<Borrador>(() => (campana ? borradorDeCampana(campana) : borradorVacio(tipoInicial)));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [empresas, setEmpresas] = useState<CuentaEnLista[] | null>(null);
   const [generando, setGenerando] = useState(false);
-  // La empresa sólo se cambia en borrador (el servidor responde ACCOUNT_LOCKED).
+  // La empresa y el tipo sólo se cambian en borrador (ACCOUNT_LOCKED, KIND_LOCKED).
   const empresaFija = editando && campana!.status !== 'draft';
+  const promocion = b.kind === 'promotion';
 
   useEffect(() => {
     adminFetch('/corporate-accounts')
@@ -73,7 +85,7 @@ export default function DialogoDeCampana({
       .catch(() => setEmpresas(SIN_EMPRESAS));
   }, []);
 
-  const empresa = empresas?.find((x) => x.id === b.accountId) ?? null;
+  const empresa = promocion ? null : empresas?.find((x) => x.id === b.accountId) ?? null;
   const quien: QuienAsume = quienAsume(b.companyRebatePct);
 
   async function generarCodigo() {
@@ -131,6 +143,10 @@ export default function DialogoDeCampana({
   }, [claveSim]);
 
   const cambiar = (k: CampoDeTexto, v: string) => setB((x) => ({ ...x, [k]: v }));
+  // Pasar a promoción quita la empresa y la devolución (el nombre era el de la empresa).
+  const cambiarTipo = (kind: TipoDeCampana) => setB((x) => (x.kind === kind ? x : kind === 'promotion'
+    ? { ...x, kind, accountId: '', companyRebatePct: '0', companyName: x.accountId ? '' : x.companyName }
+    : { ...x, kind }));
   const alternarServicio = (t: TipoDeServicio) => setB((x) => ({
     ...x,
     serviceTypes: x.serviceTypes.includes(t) ? x.serviceTypes.filter((s) => s !== t) : [...x.serviceTypes, t],
@@ -174,7 +190,7 @@ export default function DialogoDeCampana({
       >
         <div className="flex items-center gap-3 border-b border-gray-100 px-6 py-4">
           <h2 id="dialogo-campana-titulo" className="grow text-[15px] font-semibold text-gray-900">
-            {editando ? `Editar ${campana!.code}` : 'Nueva campaña corporativa'}
+            {editando ? `Editar ${campana!.code}` : promocion ? 'Nueva promoción' : 'Nueva campaña de empresa'}
           </h2>
           <button type="button" onClick={onClose} disabled={guardando} aria-label="Cerrar"
             className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-40">
@@ -185,7 +201,32 @@ export default function DialogoDeCampana({
         <div className="grid grow grid-cols-1 gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[1fr_20rem]">
           {/* ── Datos de la campaña ── */}
           <div className="space-y-4">
+            <fieldset>
+              <legend className="text-[12px] font-medium text-gray-600">Tipo de código</legend>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {OPCIONES_TIPO.map((o) => (
+                  <label key={o.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${empresaFija ? 'opacity-60' : 'cursor-pointer hover:bg-gray-50'} ${b.kind === o.id ? 'border-(--brand)' : 'border-gray-200'}`}>
+                    <input type="radio" name="tipo-de-codigo" checked={b.kind === o.id} disabled={empresaFija}
+                      onChange={() => cambiarTipo(o.id)} className="mt-0.5 h-4 w-4 accent-(--brand)" />
+                    <span>
+                      <span className="block text-[13px] font-medium text-gray-800">{o.etiqueta}</span>
+                      <span className="block text-[11px] text-gray-400">{o.ayuda}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {empresaFija && <span className="mt-1 block text-[11px] text-gray-400">El tipo sólo se cambia mientras está en borrador.</span>}
+            </fieldset>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {promocion ? (
+                <label className="block text-[12px] font-medium text-gray-600">
+                  Nombre de la promoción
+                  <input value={b.companyName} onChange={(e) => cambiar('companyName', e.target.value)} maxLength={120}
+                    autoFocus placeholder="Navidad 2026" className={clase('companyName')} />
+                  <span className="mt-1 block text-[11px] font-normal text-gray-400">Es lo que ve el pasajero al aplicar el código.</span>
+                </label>
+              ) : (
               <label className="block text-[12px] font-medium text-gray-600">
                 Empresa
                 <select value={b.accountId} onChange={(e) => cambiar('accountId', e.target.value)} disabled={empresaFija || empresas === null}
@@ -203,18 +244,19 @@ export default function DialogoDeCampana({
                       : 'Regístrala antes en la pestaña Empresas.'}
                 </span>
               </label>
+              )}
               <label className="block text-[12px] font-medium text-gray-600">
-                Evento <span className="font-normal text-gray-400">(opcional)</span>
+                {promocion ? 'Detalle' : 'Evento'} <span className="font-normal text-gray-400">(opcional)</span>
                 <input value={b.eventName} onChange={(e) => cambiar('eventName', e.target.value)} maxLength={120}
-                  placeholder="Convención 2027" className={clase('eventName')} />
+                  placeholder={promocion ? 'Para todos los pasajeros' : 'Convención 2027'} className={clase('eventName')} />
               </label>
               <label className="block text-[12px] font-medium text-gray-600">
                 Código
                 <div className="flex gap-2">
                   <input value={b.code} onChange={(e) => cambiar('code', e.target.value.toUpperCase())} maxLength={32}
-                    placeholder="OCEAN20" className={`${clase('code')} font-mono uppercase`} />
+                    placeholder={promocion ? 'NAVIDAD26' : 'OCEAN20'} className={`${clase('code')} font-mono uppercase`} />
                   <button type="button" onClick={generarCodigo} disabled={generando || (!empresa && !b.companyName.trim())}
-                    title="Generar un código exclusivo para la empresa"
+                    title={promocion ? 'Generar un código con el nombre de la promoción' : 'Generar un código exclusivo para la empresa'}
                     className="mt-1 flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] text-gray-700 hover:bg-gray-50 disabled:opacity-40">
                     {generando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Generar
                   </button>
@@ -248,6 +290,11 @@ export default function DialogoDeCampana({
             </div>
 
             {/* ── Quién asume el costo del descuento ── */}
+            {promocion ? (
+              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[12px] text-gray-600">
+                En una promoción el descuento lo asume <span className="font-medium text-gray-800">Urbont</span>: no hay empresa a la que facturarle.
+              </p>
+            ) : (
             <fieldset>
               <legend className="text-[12px] font-medium text-gray-600">¿Quién asume el costo del descuento?</legend>
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -275,6 +322,7 @@ export default function DialogoDeCampana({
                 </label>
               )}
             </fieldset>
+            )}
 
             {/* ── Servicios en los que vale el código ── */}
             <fieldset>
@@ -374,7 +422,7 @@ export default function DialogoDeCampana({
               className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-[13px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
               Cancelar
             </button>
-            <button type="submit" disabled={guardando || b.serviceTypes.length === 0 || (!editando && !b.accountId)} className="btn-primary flex items-center gap-2 text-[13px] disabled:opacity-50">
+            <button type="submit" disabled={guardando || b.serviceTypes.length === 0 || (promocion ? !b.companyName.trim() : !editando && !b.accountId)} className="btn-primary flex items-center gap-2 text-[13px] disabled:opacity-50">
               {guardando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {editando ? 'Guardar cambios' : 'Crear campaña'}
             </button>

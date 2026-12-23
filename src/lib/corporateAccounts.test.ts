@@ -72,7 +72,7 @@ describe('reporte contable', () => {
     expect(t.encabezados).toContain('Sales Tax Collected');
     expect(t.encabezados).toContain('Billable to Company');
     expect(t.filas[0].slice(0, 5)).toEqual(['Dec 2026', 'Ocean Hospitality LLC', 'Hotel Ocean', '6789', 2]);
-    expect(t.filas[1][1]).toBe('No company assigned');
+    expect(t.filas[1][1]).toBe('Urbont promotions (no company)');
     expect(t.total[0]).toBe('TOTAL');
     expect(t.total[t.encabezados.indexOf('Total Paid')]).toBe(214);
     expect(t.total[t.encabezados.indexOf('Legal Company Name')]).toBeNull();

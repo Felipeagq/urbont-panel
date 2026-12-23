@@ -142,7 +142,7 @@ export function ReporteDeCampana({ campana, onClose }: { campana: Campana; onClo
   );
 }
 
-interface Grupo extends Resumen { companyName: string; eventName: string | null; campaigns: number }
+interface Grupo extends Resumen { kind?: 'corporate' | 'promotion'; companyName: string; eventName: string | null; campaigns: number }
 
 export function ReportePorEmpresa() {
   const [from, setFrom] = useState('');
@@ -175,8 +175,11 @@ export function ReportePorEmpresa() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {datos.groups.map((g) => (
-                  <tr key={`${g.companyName}|${g.eventName ?? ''}`}>
-                    <td className="px-3 py-2 font-medium text-gray-900">{g.companyName}</td>
+                  <tr key={`${g.kind ?? ''}|${g.companyName}|${g.eventName ?? ''}`}>
+                    <td className="px-3 py-2 font-medium text-gray-900">
+                      {g.companyName}
+                      {g.kind === 'promotion' && <span className="ml-1.5 text-[11px] font-normal text-violet-700">Promoción</span>}
+                    </td>
                     <td className="text-gray-500">{g.eventName ?? '—'}</td>
                     <td className="text-right tabular-nums">{g.campaigns}</td>
                     <td className="text-right tabular-nums">{g.rides}</td>

@@ -285,7 +285,7 @@ export function tablaContable(r: ReporteContable): { encabezados: string[]; fila
   const encabezados = COLUMNAS_CONTABLES.map((c) => c.titulo);
   const filas = r.rows.map((f) => COLUMNAS_CONTABLES.map((c) => {
     if (c.clave === 'period') return etiquetaDePeriodo(f.period);
-    if (c.clave === 'legalName') return f.legalName ?? 'No company assigned';
+    if (c.clave === 'legalName') return f.legalName ?? 'Urbont promotions (no company)';
     const v = f[c.clave];
     return v === undefined ? null : v;
   }));
