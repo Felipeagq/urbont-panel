@@ -18,6 +18,9 @@ interface MoneyBreakdown {
   bookingFee: number | null;
   /** El recorrido: tarifaBase sin booking fee ni espera. Las tres líneas suman tarifaBase. */
   tarifaRecorrido: number;
+  /** Aeropuerto + puerto. Ausente en un servidor anterior (entonces va dentro de tarifaRecorrido). */
+  recargoAcceso?: number;
+  repartoDelRecargo?: 'comision' | 'urbont' | 'chofer';
   impuesto: number;
   comisionValet: number;
   propina: number;
@@ -491,6 +494,19 @@ export default function Rides() {
                         <div className="flex items-center justify-between text-xs pl-3">
                           <span className="text-gray-400">Booking fee</span>
                           <span className="text-gray-400 italic">Sin desglose disponible</span>
+                        </div>
+                      )}
+                      {(detailMoney.recargoAcceso ?? 0) > 0 && (
+                        <div className="flex items-center justify-between text-xs pl-3">
+                          <span className="text-gray-500">
+                            Recargo aeropuerto/puerto
+                            <span className="text-gray-400">
+                              {detailMoney.repartoDelRecargo === 'urbont' ? ' · para Urbont'
+                                : detailMoney.repartoDelRecargo === 'chofer' ? ' · para el chofer'
+                                : ' · entra en la comisión'}
+                            </span>
+                          </span>
+                          <span className="text-gray-600">{formatCurrency(detailMoney.recargoAcceso ?? 0)}</span>
                         </div>
                       )}
                       {/* La espera es parte del precio y entra en el reparto, no un cargo aparte. */}

@@ -57,12 +57,47 @@ export interface DriverPenaltyLimits {
   appealMax: number;
 }
 
+/**
+ * De quién es el recargo de aeropuerto o puerto (la misma regla que aplica el
+ * backend en el cobro y en el pago al chofer).
+ */
+export type RepartoDelRecargo = 'comision' | 'urbont' | 'chofer';
+
+/** Un viaje entre puerto y aeropuerto paga siempre los dos recargos: eso no se configura. */
+export interface ReglasDelRecargo {
+  split: RepartoDelRecargo;
+}
+
+/** Lo que vale si el servidor no manda la regla: comisión sobre el total. */
+export const REGLAS_DEL_RECARGO_POR_DEFECTO: ReglasDelRecargo = { split: 'comision' };
+
+export const OPCIONES_DEL_RECARGO: ReadonlyArray<{ valor: RepartoDelRecargo; etiqueta: string; detalle: string }> = [
+  { valor: 'comision', etiqueta: 'Entra en el total (comisión sobre todo)', detalle: 'La comisión de Urbont se calcula sobre el viaje más el recargo.' },
+  { valor: 'urbont', etiqueta: 'Íntegro para Urbont', detalle: 'Urbont se queda el recargo entero; la comisión va sobre el resto.' },
+  { valor: 'chofer', etiqueta: 'Íntegro para el chofer', detalle: 'El chofer se lleva el recargo entero, sin comisión.' },
+];
+
+/**
+ * Un ejemplo para la tarjeta del panel: cuánto queda para cada uno con la regla
+ * elegida. Sin booking fee, para que se vea sólo el efecto del recargo.
+ */
+export function ejemploDelRecargo(viajeUsd: number, recargoUsd: number, comisionPct: number, split: RepartoDelRecargo) {
+  const tasa = Math.max(0, comisionPct) / 100;
+  const total = viajeUsd + recargoUsd;
+  const base = split === 'comision' ? total : viajeUsd;
+  const comision = Math.round(base * tasa * 100) / 100;
+  const urbont = comision + (split === 'urbont' ? recargoUsd : 0);
+  return { total, urbont: Math.round(urbont * 100) / 100, chofer: Math.round((total - urbont) * 100) / 100 };
+}
+
 /** Políticas que publica el backend en `GET /api/admin/fares` (`pricingPolicy`). */
 export interface PricingPolicy {
   currency: string;
   platformCommission: number;
   /** Cargos de aeropuerto y puerto. Ausente en un servidor anterior. */
   accessFees?: { airport: number; port: number };
+  /** De quién es el recargo. Ausente en un servidor anterior. */
+  accessFeeRules?: ReglasDelRecargo;
   mileTiers: { tier1MaxMiles: number; tier2MaxMiles: number };
   wait: { freeMinutes: number; maxBillableMinutes: number };
   noShow: { onDemandAfterMinutes: number; scheduledAfterMinutes: number };

@@ -17,6 +17,7 @@ import {
   estimarPorDistancia,
   TIER1_MAX_MILES, TIER2_MAX_MILES,
   type FareConfig, type PricingPolicy, type CancelTier, type DriverPenaltyPolicy, type DriverPenaltyLimits,
+  OPCIONES_DEL_RECARGO, REGLAS_DEL_RECARGO_POR_DEFECTO, ejemploDelRecargo, type ReglasDelRecargo,
 } from '@/lib/fares';
 
 /**
@@ -111,8 +112,8 @@ export default function Fares() {
   const [commissionDraft, setCommissionDraft] = useState('');
   const [savingCommission, setSavingCommission] = useState(false);
   // Cargos de aeropuerto y puerto. null si el servidor todavía no los expone.
-  const [accessFees, setAccessFees] = useState<{ airport: number; port: number } | null>(null);
-  const [accessDraft, setAccessDraft] = useState({ airport: '', port: '' });
+  const [accessFees, setAccessFees] = useState<({ airport: number; port: number } & ReglasDelRecargo) | null>(null);
+  const [accessDraft, setAccessDraft] = useState<{ airport: string; port: string } & ReglasDelRecargo>({ airport: '', port: '', ...REGLAS_DEL_RECARGO_POR_DEFECTO });
   const [savingAccess, setSavingAccess] = useState(false);
   // Booking fee y costo de procesamiento. null si el servidor todavía no los expone.
   const [bookingFee, setBookingFee] = useState<BookingFee | null>(null);
@@ -166,9 +167,12 @@ export default function Fares() {
         const comision = typeof res.platformCommissionPercent === 'number' ? res.platformCommissionPercent : null;
         setCommission(comision);
         setCommissionDraft(comision != null ? String(comision) : '');
-        const acceso = res.pricingPolicy?.accessFees ?? null;
+        const montos = res.pricingPolicy?.accessFees ?? null;
+        const acceso = montos ? { ...montos, ...(res.pricingPolicy?.accessFeeRules ?? REGLAS_DEL_RECARGO_POR_DEFECTO) } : null;
         setAccessFees(acceso);
-        setAccessDraft(acceso ? { airport: String(acceso.airport), port: String(acceso.port) } : { airport: '', port: '' });
+        setAccessDraft(acceso
+          ? { airport: String(acceso.airport), port: String(acceso.port), split: acceso.split }
+          : { airport: '', port: '', ...REGLAS_DEL_RECARGO_POR_DEFECTO });
         setBookingFee(res.bookingFee && typeof res.bookingFee.usd === 'number' ? res.bookingFee : null);
         setProcessingFee(res.processingFee && typeof res.processingFee.percent === 'number' ? res.processingFee : null);
         if (!activeClass && Object.keys(data).length > 0) {
@@ -604,8 +608,40 @@ export default function Fares() {
           </div>
           <p className="text-xs text-gray-500 leading-relaxed">
             Se suma una vez por viaje cuando la recogida o el destino es un aeropuerto, y aparte si es un puerto.
-            Es íntegro para Urbont y lleva impuesto. Solo cambia los viajes nuevos; 0 quita el cargo.
+            Lleva impuesto. Los montos cambian los viajes nuevos; 0 quita el cargo. A quién va el recargo se aplica
+            en los pagos al chofer desde que se guarda, y la app lo muestra sin actualizarse.
           </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-gray-700 mb-1">¿Para quién es el recargo?</legend>
+              {OPCIONES_DEL_RECARGO.map((o) => (
+                <label key={o.valor} className="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="reparto-del-recargo"
+                    className="mt-0.5"
+                    checked={accessDraft.split === o.valor}
+                    onChange={() => setAccessDraft(d => ({ ...d, split: o.valor }))}
+                  />
+                  <span><span className="font-medium text-gray-800">{o.etiqueta}</span><br />{o.detalle}</span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="space-y-2">
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Un viaje entre un puerto y un aeropuerto (o al revés) paga los dos recargos.
+              </p>
+              {(() => {
+                const e = ejemploDelRecargo(20, 20, commission ?? 0, accessDraft.split);
+                return (
+                  <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-3 py-2 leading-relaxed">
+                    Ejemplo, con la comisión del {commission ?? 0} % y sin booking fee: viaje de $20 + recargo de $20 = ${e.total.toFixed(2)} →
+                    chofer <span className="font-semibold text-gray-700">${e.chofer.toFixed(2)}</span>, Urbont <span className="font-semibold text-gray-700">${e.urbont.toFixed(2)}</span>.
+                  </p>
+                );
+              })()}
+            </div>
+          </div>
           <div className="flex items-end gap-3 flex-wrap">
             {([['airport', 'Aeropuerto (USD)'], ['port', 'Puerto (USD)']] as const).map(([campo, etiqueta]) => (
               <label key={campo} className="text-xs text-gray-500 space-y-1">
@@ -627,11 +663,16 @@ export default function Fares() {
                 try {
                   const r = await adminFetch('/fares/access-fees', {
                     method: 'PUT',
-                    body: JSON.stringify({ airport: Number(accessDraft.airport), port: Number(accessDraft.port) }),
+                    body: JSON.stringify({
+                      airport: Number(accessDraft.airport),
+                      port: Number(accessDraft.port),
+                      split: accessDraft.split,
+                    }),
                   });
-                  setAccessFees(r.accessFees);
-                  setAccessDraft({ airport: String(r.accessFees.airport), port: String(r.accessFees.port) });
-                  toast.success(`Guardado: aeropuerto $${r.accessFees.airport}, puerto $${r.accessFees.port}`);
+                  const guardado = { ...REGLAS_DEL_RECARGO_POR_DEFECTO, ...r.accessFees };
+                  setAccessFees(guardado);
+                  setAccessDraft({ airport: String(guardado.airport), port: String(guardado.port), split: guardado.split });
+                  toast.success(`Guardado: aeropuerto $${guardado.airport}, puerto $${guardado.port}`);
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : 'No se pudieron guardar los cargos');
                 } finally {
@@ -640,7 +681,8 @@ export default function Fares() {
               }}
               disabled={
                 savingAccess || accessDraft.airport.trim() === '' || accessDraft.port.trim() === '' ||
-                (Number(accessDraft.airport) === accessFees.airport && Number(accessDraft.port) === accessFees.port)
+                (Number(accessDraft.airport) === accessFees.airport && Number(accessDraft.port) === accessFees.port &&
+                  accessDraft.split === accessFees.split)
               }
               className="btn-primary flex items-center gap-2 text-xs disabled:opacity-50"
             >

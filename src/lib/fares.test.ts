@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimarPorDistancia, estimarReservaPorHora, importeDistancia, tramoPorMilla, type FareConfig } from './fares';
+import { ejemploDelRecargo, estimarPorDistancia, estimarReservaPorHora, importeDistancia, tramoPorMilla, type FareConfig } from './fares';
 
 /**
  * Los mismos casos que `urbont-api/server/config/pricing.test.ts`. Si alguno
@@ -80,5 +80,17 @@ describe('estimarReservaPorHora — mismos casos que hourlyBooking.test.ts', () 
 
   it('nunca menos que el mínimo de horas', () => {
     expect(estimarReservaPorHora(porHora, 1, 0, 0).bloque).toBe(60);
+  });
+});
+
+describe('ejemploDelRecargo — la misma regla que calcularReparto del backend', () => {
+  it('comisión sobre el total: viaje $20 + recargo $20, comisión sobre los $40', () => {
+    expect(ejemploDelRecargo(20, 20, 15, 'comision')).toEqual({ total: 40, urbont: 6, chofer: 34 });
+  });
+  it('íntegro para Urbont: la comisión va sobre los $20 y el recargo es de Urbont', () => {
+    expect(ejemploDelRecargo(20, 20, 15, 'urbont')).toEqual({ total: 40, urbont: 23, chofer: 17 });
+  });
+  it('íntegro para el chofer: la comisión va sobre los $20 y el recargo es del chofer', () => {
+    expect(ejemploDelRecargo(20, 20, 15, 'chofer')).toEqual({ total: 40, urbont: 3, chofer: 37 });
   });
 });
