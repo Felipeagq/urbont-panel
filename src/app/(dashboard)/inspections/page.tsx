@@ -33,6 +33,8 @@ interface Revision {
   reviewedAt: string | null;
   reviewedBy: string | null;
   rejectionReason: string | null;
+  /** Las fotos de una aprobada se borran a los 30 días; la revisión se queda. */
+  photosPurgedAt?: string | null;
   photos: Foto[];
 }
 
@@ -186,6 +188,12 @@ export default function InspectionsPage() {
                   </ul>
                 )}
 
+                {r.photosPurgedAt ? (
+                  <div className="mt-3 flex items-center gap-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-xs text-gray-500">
+                    <Camera className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                    Fotos eliminadas por antigüedad el {formatDate(r.photosPurgedAt)}. Se guardan 30 días tras la aprobación.
+                  </div>
+                ) : (
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {r.photos.map(foto => (
                     <a
@@ -204,6 +212,7 @@ export default function InspectionsPage() {
                     </a>
                   ))}
                 </div>
+                )}
 
                 {r.rejectionReason && (
                   <p className="mt-3 text-xs text-gray-600">Motivo: {r.rejectionReason}</p>
