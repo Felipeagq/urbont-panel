@@ -1,16 +1,23 @@
 'use client';
 
 /**
- * Todo lo que se sabe de una reserva, en un panel lateral.
+ * Todo lo que se sabe de una reserva —o de un viaje inmediato, desde «En
+ * curso»—, en un panel lateral.
  *
- * La lista ya trae cada dato, así que abrir el detalle no pide nada más al
- * servidor. Las secciones siguen el orden en que se pregunta por una reserva:
- * cuándo, quién, dónde, con qué, cuánto, cómo se pagó y qué ha pasado.
+ * La lista ya trae cada dato de la fila. Al abrirlo se pide además la vista en
+ * vivo (`/reservations/:id/live`): los cambios de estado y el recorrido
+ * guardado. Mientras el viaje está en marcha se relee cada 15 s, y todo el
+ * panel —estado, chofer, dinero— se pinta con lo último que llegó.
+ *
+ * Las secciones siguen el orden en que se pregunta por un viaje: qué está
+ * pasando ahora, cuándo, quién, dónde, con qué, cuánto, cómo se pagó y qué ha
+ * pasado.
  */
 
-import type { ReactNode } from 'react';
-import { AlertTriangle, Car, CalendarClock, Copy, Mail, Phone, X } from 'lucide-react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { AlertTriangle, Car, CalendarClock, Copy, Mail, Phone, Radio, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { adminFetch } from '@/lib/api';
 import { formatCurrency, formatDate, formatUrbontId } from '@/lib/utils';
 import {
   CONFIRMACION_CONFIG,
@@ -18,13 +25,24 @@ import {
   TIPO_LABEL,
   VEHICULO_LABEL,
   cuandoEs,
+  desdeCuando,
   direccionesDeParadas,
+  estaEnCurso,
   estadoConfig,
+  faseConfig,
+  mph,
+  senalGps,
   textoAeropuerto,
   textoCabina,
+  textoDeHito,
   textoSillas,
   type Reserva,
+  type VistaEnVivo,
 } from '@/lib/reservas';
+import MapaEnVivo from './MapaEnVivo';
+
+/** Cada cuánto se relee el viaje abierto mientras está en marcha. */
+const RELECTURA_MS = 15_000;
 
 function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
@@ -76,9 +94,70 @@ function DatosSueltos({ datos }: { datos: unknown }) {
   );
 }
 
-const dinero = (n: number | null) => (n === null ? '—' : formatCurrency(n));
+const dinero = (n: number | null | undefined) => (n === null || n === undefined ? '—' : formatCurrency(n));
 
-export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reserva; onClose: () => void }) {
+/** «45 min», «2 h 05 min». */
+function duracionMin(min: number) {
+  const m = Math.max(0, Math.round(min));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+/**
+ * La vista en vivo del viaje: se pide al abrir y, con el viaje en marcha, cada
+ * 15 s mientras la pestaña está a la vista.
+ */
+function useVistaEnVivo(inicial: Reserva) {
+  const [vivo, setVivo] = useState<VistaEnVivo | null>(null);
+  const [error, setError] = useState(false);
+  const status = vivo?.reservation.status ?? inicial.status;
+  const pedir = inicial.hasDriver || estaEnCurso(inicial.status);
+
+  const leer = useCallback(() => {
+    adminFetch(`/reservations/${inicial.id}/live`)
+      .then((v: VistaEnVivo) => { setVivo(v); setError(false); })
+      .catch(() => setError(true));
+  }, [inicial.id]);
+
+  useEffect(() => { if (pedir) leer(); }, [pedir, leer]);
+
+  useEffect(() => {
+    if (!estaEnCurso(status)) return;
+    const id = setInterval(() => { if (document.visibilityState === 'visible') leer(); }, RELECTURA_MS);
+    const alVolver = () => { if (document.visibilityState === 'visible') leer(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', alVolver); };
+  }, [status, leer]);
+
+  return { vivo, error };
+}
+
+/** Un reloj que avanza cada 5 s, para la edad del GPS y el «desde hace». */
+function useAhora(activo: boolean) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!activo) return;
+    const id = setInterval(() => setAhora(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, [activo]);
+  return ahora;
+}
+
+export default function DetalleReserva({ reserva: inicial, onClose }: { reserva: Reserva; onClose: () => void }) {
+  const { vivo, error: errorVivo } = useVistaEnVivo(inicial);
+  const r = vivo?.reservation ?? inicial;
+  const enCurso = estaEnCurso(r.status);
+  const ahora = useAhora(enCurso);
+  const [encuadre, setEncuadre] = useState(0);
+  const recorrido = vivo?.recorrido ?? [];
+  const hitos = vivo?.hitos ?? [];
+  const inmediato = r.tipo === 'inmediato';
+  const fase = faseConfig(r.status);
+  const desde = desdeCuando(r, ahora);
+  const senal = senalGps(r.driverLocation, ahora);
+  const velocidad = mph(r.driverLocation?.speed);
+  const monto = r.enVivo?.monto;
+  const usoHora = r.enVivo?.porHora;
+
   const st = estadoConfig(r.status);
   const cuando = cuandoEs(r.scheduledAt, r.status);
   const confirmacion = CONFIRMACION_CONFIG[r.confirmation];
@@ -102,11 +181,11 @@ export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reser
         <div className="flex items-center justify-between p-5 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 bg-(--brand-pale)">
-              <CalendarClock className="w-5 h-5 text-(--brand)" />
+              {enCurso ? <Radio className="w-5 h-5 text-(--brand)" /> : <CalendarClock className="w-5 h-5 text-(--brand)" />}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-bold text-gray-900 leading-tight">Reserva</h2>
+                <h2 className="text-base font-bold text-gray-900 leading-tight">{inmediato ? 'Viaje' : 'Reserva'}</h2>
                 <span className={`badge-sm ${st.class}`}>{st.label}</span>
                 <span className="badge-sm bg-gray-50 text-gray-600 border-gray-200">{TIPO_LABEL[r.tipo]}</span>
               </div>
@@ -133,17 +212,101 @@ export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reser
             </div>
           )}
 
-          <Seccion titulo="Cuándo">
-            <Fila etiqueta="Hora en Miami" valor={r.scheduledAt ? formatDate(r.scheduledAt) : 'Sin fecha'} />
-            <Fila
-              etiqueta="Falta"
-              valor={
-                <span className={cuando.urgente ? 'text-red-600 font-medium' : ''}>
-                  {cuando.texto}{cuando.urgente && !cuando.futuro ? ' · vencida' : ''}
+          {enCurso && (
+            <Seccion titulo="En vivo">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className={`badge-sm ${fase.class}`}>{fase.label}</span>
+                  {desde && <span className="text-xs text-gray-500">desde hace {desde}</span>}
+                </div>
+                <span className={`text-xs flex items-center gap-1 ${senal.perdida ? 'text-red-600 font-medium' : 'text-gray-500'}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${senal.perdida ? 'bg-red-500' : 'bg-emerald-500 animate-pulse'}`} />
+                  {senal.texto}{!senal.perdida && velocidad !== null ? ` · ${velocidad} mph` : ''}
                 </span>
-              }
-            />
-            <Fila etiqueta="Reservada" valor={formatDate(r.createdAt)} />
+              </div>
+              <MapaEnVivo
+                reserva={r}
+                recorrido={recorrido}
+                ahora={ahora}
+                version={encuadre}
+                onEncuadrar={() => setEncuadre((v) => v + 1)}
+              />
+              {errorVivo && (
+                <p className="text-[11px] text-amber-700">No se pudo releer el viaje; se muestra lo último que llegó.</p>
+              )}
+
+              {monto && (
+                <div className="rounded-lg bg-gray-50 border border-gray-100 p-3 space-y-1.5">
+                  <Fila etiqueta="Tarifa reservada" valor={dinero(monto.tarifa)} />
+                  {monto.descuento > 0 && <Fila etiqueta="Descuento de campaña" valor={`−${dinero(monto.descuento)}`} />}
+                  {(monto.espera > 0 || r.status === 'driver_arrived') && (
+                    <Fila
+                      etiqueta={r.status === 'driver_arrived' ? 'Espera (corriendo)' : 'Espera'}
+                      valor={`${dinero(monto.espera)}${monto.minutosDeEspera ? ` · ${monto.minutosDeEspera} min` : ''}`}
+                    />
+                  )}
+                  {monto.extraPorHora > 0 && <Fila etiqueta="Extra por hora (medido)" valor={dinero(monto.extraPorHora)} />}
+                  <Fila etiqueta="Impuesto" valor={dinero(monto.impuesto)} />
+                  <Fila etiqueta="Va en" valor={<strong className="text-base">{dinero(monto.vaEn)}</strong>} />
+                  <p className="text-[10px] text-gray-400 pt-0.5">
+                    Estimado al momento, sin propina. La cifra final se calcula al terminar el viaje.
+                  </p>
+                </div>
+              )}
+
+              {usoHora && (
+                <div className="rounded-lg bg-gray-50 border border-gray-100 p-3 space-y-1.5">
+                  <p className="text-[11px] font-medium text-gray-500">Uso del bloque por hora</p>
+                  {usoHora.elapsed_minutes !== null && <Fila etiqueta="Transcurrido" valor={duracionMin(usoHora.elapsed_minutes)} />}
+                  {usoHora.remaining_minutes !== null && <Fila etiqueta="Queda" valor={duracionMin(usoHora.remaining_minutes)} />}
+                  {!!usoHora.overtime_minutes && (
+                    <Fila etiqueta="Tiempo extra" valor={`${duracionMin(usoHora.overtime_minutes)} · ${dinero(usoHora.overtime_charge)}`} />
+                  )}
+                  {usoHora.miles_used !== null && (
+                    <Fila etiqueta="Millas" valor={`${usoHora.miles_used} de ${usoHora.included_miles ?? '—'} incluidas`} />
+                  )}
+                  {!!usoHora.extra_miles && (
+                    <Fila etiqueta="Millas extra" valor={`${usoHora.extra_miles} · ${dinero(usoHora.extra_miles_charge)}`} />
+                  )}
+                  {usoHora.gps_quality === 'degraded' && (
+                    <p className="text-[11px] text-amber-700">El GPS del servicio tuvo cortes: las millas pueden quedarse cortas.</p>
+                  )}
+                </div>
+              )}
+            </Seccion>
+          )}
+
+          {!enCurso && recorrido.length > 0 && (
+            <Seccion titulo="Recorrido">
+              <MapaEnVivo
+                reserva={r}
+                recorrido={recorrido}
+                ahora={ahora}
+                version={encuadre}
+                onEncuadrar={() => setEncuadre((v) => v + 1)}
+              />
+            </Seccion>
+          )}
+
+          <Seccion titulo="Cuándo">
+            {inmediato ? (
+              <Fila etiqueta="Pedido" valor={formatDate(r.createdAt)} />
+            ) : (
+              <>
+                <Fila etiqueta="Hora en Miami" valor={r.scheduledAt ? formatDate(r.scheduledAt) : 'Sin fecha'} />
+                {!enCurso && (
+                  <Fila
+                    etiqueta="Falta"
+                    valor={
+                      <span className={cuando.urgente ? 'text-red-600 font-medium' : ''}>
+                        {cuando.texto}{cuando.urgente && !cuando.futuro ? ' · vencida' : ''}
+                      </span>
+                    }
+                  />
+                )}
+                <Fila etiqueta="Reservada" valor={formatDate(r.createdAt)} />
+              </>
+            )}
           </Seccion>
 
           <Seccion titulo="Quién">
@@ -223,14 +386,14 @@ export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reser
             </Seccion>
           )}
 
-          <Seccion titulo="Confirmación del chofer">
+          {!inmediato && <Seccion titulo="Confirmación del chofer">
             <div className="flex items-center gap-2">
               <span className={`badge-sm ${confirmacion.class}`}>{confirmacion.label}</span>
             </div>
             {r.driverConfirmRequestedAt && <Fila etiqueta="Se le pidió" valor={formatDate(r.driverConfirmRequestedAt)} />}
             {r.driverConfirmedAt && <Fila etiqueta="Confirmó" valor={formatDate(r.driverConfirmedAt)} />}
             {r.unconfirmedAlarmAt && <Fila etiqueta="Saltó la alarma" valor={formatDate(r.unconfirmedAlarmAt)} />}
-          </Seccion>
+          </Seccion>}
 
           <Seccion titulo="Dinero">
             <Fila etiqueta="Tarifa" valor={dinero(r.fare)} />
@@ -238,6 +401,8 @@ export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reser
             {r.totalWithTax !== null && <Fila etiqueta="Total con impuesto" valor={dinero(r.totalWithTax)} />}
             {!!r.valetSurcharge && <Fila etiqueta="Recargo del valet" valor={dinero(r.valetSurcharge)} />}
             {!!r.promoDiscount && <Fila etiqueta="Descuento promo" valor={`−${dinero(r.promoDiscount)}`} />}
+            {!!r.campaignDiscount && <Fila etiqueta="Descuento de campaña" valor={`−${dinero(r.campaignDiscount)}`} />}
+            {!!r.waitFee && <Fila etiqueta="Espera cobrada" valor={dinero(r.waitFee)} />}
             {!!r.tip && <Fila etiqueta="Propina" valor={dinero(r.tip)} />}
             {r.lockedFare !== null && <Fila etiqueta="Tarifa fijada al reservar" valor={dinero(r.lockedFare)} />}
             {!!r.surgeMultiplier && r.surgeMultiplier !== 1 && <Fila etiqueta="Recargo por demanda" valor={`×${r.surgeMultiplier}`} />}
@@ -258,10 +423,24 @@ export default function DetalleReserva({ reserva: r, onClose }: { reserva: Reser
           <Seccion titulo="Cronología">
             <Fila etiqueta="Creada" valor={formatDate(r.createdAt)} />
             {r.acceptedAt && <Fila etiqueta="Aceptada por el chofer" valor={formatDate(r.acceptedAt)} />}
+            {r.waitStartedAt && <Fila etiqueta="Chofer llegó" valor={formatDate(r.waitStartedAt)} />}
             {r.startedAt && <Fila etiqueta="Iniciada" valor={formatDate(r.startedAt)} />}
             {r.completedAt && <Fila etiqueta="Completada" valor={formatDate(r.completedAt)} />}
             {r.cancelledAt && <Fila etiqueta="Cancelada" valor={formatDate(r.cancelledAt)} />}
           </Seccion>
+
+          {hitos.length > 0 && (
+            <Seccion titulo="Cambios de estado">
+              <ol className="space-y-1.5">
+                {hitos.map((h, i) => (
+                  <li key={`${h.at}-${i}`} className="flex items-start justify-between gap-3 text-xs">
+                    <span className="text-gray-700">{textoDeHito(h)}</span>
+                    <span className="text-gray-400 shrink-0">{formatDate(h.at)}</span>
+                  </li>
+                ))}
+              </ol>
+            </Seccion>
+          )}
 
           <Seccion titulo="Identificadores">
             <div className="flex items-center justify-between gap-3 text-xs">

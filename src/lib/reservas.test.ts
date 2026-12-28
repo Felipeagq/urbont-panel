@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SENAL_PERDIDA_MS,
   UMBRAL_URGENTE_MIN,
   contarPorEstado,
+  desdeCuando,
+  duracion,
+  estaEnCurso,
+  faseConfig,
+  mph,
+  senalGps,
+  textoDeHito,
+  tramosDelRecorrido,
   cuandoEs,
   direccionesDeParadas,
   filtrarReservas,
@@ -176,5 +185,74 @@ describe('textoAeropuerto', () => {
     for (const raw of [null, undefined, 'x', 42, [], {}, { direction: 'sideways' }]) {
       expect(textoAeropuerto(raw)).toBeNull();
     }
+  });
+});
+
+describe('en curso', () => {
+  it('va a la recogida, espera o lleva al pasajero', () => {
+    for (const st of ['confirmed', 'driver_arrived', 'in_progress']) expect(estaEnCurso(st)).toBe(true);
+    for (const st of ['scheduled', 'searching', 'completed', 'cancelled']) expect(estaEnCurso(st)).toBe(false);
+    expect(faseConfig('driver_arrived').label).toBe('Esperando al pasajero');
+    expect(faseConfig('completed').label).toBe('Completada');
+  });
+
+  // Una reserva que ya empezó no está vencida aunque haya pasado su hora.
+  it('UNA RESERVA QUE YA ESTÁ OCURRIENDO NO SE MARCA VENCIDA', () => {
+    expect(cuandoEs(enMin(-30), 'in_progress', AHORA).urgente).toBe(false);
+    expect(cuandoEs(enMin(-30), 'driver_arrived', AHORA).urgente).toBe(false);
+    // El chofer que sigue en camino pasada la hora sí es urgente: va tarde.
+    expect(cuandoEs(enMin(-30), 'confirmed', AHORA).urgente).toBe(true);
+  });
+
+  it('dice la duración con la medida justa', () => {
+    expect(duracion(45_000)).toBe('45 s');
+    expect(duracion(12 * 60_000 + 30_000)).toBe('12 min');
+    expect(duracion(65 * 60_000)).toBe('1 h 05 min');
+    expect(duracion(-5)).toBe('0 s');
+  });
+
+  it('desde cuándo, según la fase', () => {
+    const base = { startedAt: enMin(-20), acceptedAt: enMin(-50), waitStartedAt: enMin(-30) };
+    expect(desdeCuando({ ...base, status: 'in_progress' }, AHORA)).toBe('20 min');
+    expect(desdeCuando({ ...base, status: 'driver_arrived' }, AHORA)).toBe('30 min');
+    expect(desdeCuando({ ...base, status: 'confirmed' }, AHORA)).toBe('50 min');
+    expect(desdeCuando({ ...base, status: 'completed' }, AHORA)).toBeNull();
+    expect(desdeCuando({ status: 'in_progress', startedAt: null, acceptedAt: null, waitStartedAt: null }, AHORA)).toBeNull();
+  });
+
+  it('la señal del GPS se da por perdida pasados 2 minutos', () => {
+    const pos = (ms: number) => ({ lat: 1, lng: 1, heading: null, speed: null, updatedAt: new Date(AHORA - ms).toISOString() });
+    expect(senalGps(pos(8_000), AHORA)).toEqual({ texto: 'GPS hace 8 s', perdida: false });
+    expect(senalGps(pos(SENAL_PERDIDA_MS + 60_000), AHORA)).toEqual({ texto: 'Sin señal desde hace 3 min', perdida: true });
+    expect(senalGps(null, AHORA).perdida).toBe(true);
+  });
+
+  it('la velocidad del GPS pasa de m/s a mph', () => {
+    expect(mph(13.4)).toBe(30);
+    expect(mph(0)).toBe(0);
+    expect(mph(null)).toBeNull();
+    expect(mph(-1)).toBeNull();
+  });
+
+  it('el recorrido se parte en tramos sin cortar la línea', () => {
+    const p = (lat: number, status: string) => ({ lat, lng: -80, status, at: '' });
+    const t = tramosDelRecorrido([p(1, 'confirmed'), p(2, 'confirmed'), p(3, 'driver_arrived'), p(4, 'in_progress'), p(5, 'in_progress'), p(NaN, 'in_progress')]);
+    expect(t).toHaveLength(2);
+    expect(t[0]).toEqual({ conPasajero: false, path: [1, 2, 3].map((lat) => ({ lat, lng: -80 })) });
+    // El tramo con el pasajero arranca donde acabó el anterior.
+    expect(t[1]).toEqual({ conPasajero: true, path: [3, 4, 5].map((lat) => ({ lat, lng: -80 })) });
+    expect(tramosDelRecorrido([])).toEqual([]);
+  });
+
+  it('cada hito dice qué pasó y quién lo hizo', () => {
+    expect(textoDeHito({ to: 'driver_arrived', by: 'driver' })).toBe('Chofer llegó a la recogida · chofer');
+    expect(textoDeHito({ to: 'in_progress', by: null })).toBe('Pasajero a bordo');
+    expect(textoDeHito({ to: 'raro', by: 'x' })).toBe('raro · x');
+  });
+
+  it('el filtro de tipo distingue los inmediatos', () => {
+    const r = (id: string, tipo: Reserva['tipo']) => ({ id, status: 'in_progress', tipo }) as Reserva;
+    const lista = [r('a', 'inmediato'), r('b', 'programada')];
+    expect(filtrarReservas(lista, { busqueda: '', estado: 'all', tipo: 'inmediato' }).map((x) => x.id)).toEqual(['a']);
   });
 });
