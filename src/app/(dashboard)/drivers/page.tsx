@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import SetPasswordButton from '@/components/SetPasswordButton';
 import { formatDate, actionTookEffect, idDePersona, coincideIdDePersona } from '@/lib/utils';
@@ -153,7 +154,7 @@ export default function Drivers() {
   const [selectedDriver, setSelectedDriver] = useState<Driver | null>(null);
   const [borrandoLote, setBorrandoLote] = useState(false);
   // Borrar es sólo del owner, así que la selección también.
-  const puedeBorrar = useAuth().user?.role === 'owner';
+  const puedeBorrar = tienePermisosDeOwner(useAuth().user?.role);
 
   // Devuelve la lista recién cargada para que quien la llame (p. ej. doAction)
   // pueda comprobar si una acción realmente tuvo efecto, sin depender del

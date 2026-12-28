@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch, getToken } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -122,7 +123,7 @@ export default function FinancieroPage() {
   // Los tres roles que el servidor ya admite en el Financiero (`financiero-auth.ts`). Antes
   // faltaba `finance`: el menú se lo mostraba y esta página lo mandaba a «Acceso restringido».
   const canAccess = !!user && puedeVerFinanciero(user.role);
-  const isOwner = user?.role === 'owner';
+  const isOwner = tienePermisosDeOwner(user?.role);
   // Cosmético: esconde los botones. Quien puede escribir lo decide el servidor.
   const canEditCosts = puedeEditarCostos(user?.role);
 

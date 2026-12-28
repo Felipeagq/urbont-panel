@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { Search, ConciergeBell, RefreshCw, AlertTriangle, ChevronRight, Star } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -46,7 +47,7 @@ export default function Valets() {
   const [selected, setSelected] = useState<Valet | null>(null);
   const [borrandoLote, setBorrandoLote] = useState(false);
   // Borrar es sólo del owner, así que la selección también.
-  const puedeBorrar = useAuth().user?.role === 'owner';
+  const puedeBorrar = tienePermisosDeOwner(useAuth().user?.role);
 
   const loadData = useCallback(async () => {
     setLoading(true);

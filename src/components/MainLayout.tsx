@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { modulosPermitidos, primeraRutaPermitida, puedeEntrar } from '@/lib/accesos';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, Car, Users, FileText, DollarSign,
   MapPin, TrendingUp, AlertTriangle, MessageSquareWarning,
   Headphones, Star, Settings, Shield, FlaskConical, LogOut, Menu, X, ChevronRight, CreditCard,
-  Globe2, Bell, ConciergeBell, Camera, Scale, Wallet, CalendarClock, Sparkles, KeyRound, GraduationCap, BadgePercent
+  Globe2, Bell, ConciergeBell, Camera, Scale, Wallet, CalendarClock, Sparkles, KeyRound, GraduationCap, BadgePercent, Lock
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { AdminRole } from '@/lib/api';
@@ -57,6 +58,7 @@ const NAV_ITEMS: NavItem[] = [
 
 const ROLE_META: Record<AdminRole, { label: string; color: string }> = {
   owner:      { label: 'Owner',      color: 'bg-purple-500/20 text-purple-200 border-purple-400/30' },
+  admin:      { label: 'Admin',      color: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/30' },
   developer:  { label: 'Developer',  color: 'bg-blue-500/20 text-blue-200 border-blue-400/30' },
   support:    { label: 'Support',    color: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' },
   operations: { label: 'Operations', color: 'bg-orange-500/20 text-orange-200 border-orange-400/30' },
@@ -110,7 +112,7 @@ function NavGroup({ label, items, location, onNavigate }: {
 }
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
-  const { user, logout, isLoading } = useAuth();
+  const { user, modules, logout, isLoading } = useAuth();
   const location = usePathname() ?? '/';
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -129,7 +131,12 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   }
   if (!user) return null;
 
-  const allowedItems = NAV_ITEMS.filter(item => item.roles.includes(user.role));
+  // El servidor dice a qué módulos entra el rol (la matriz que edita el owner); sin su respuesta,
+  // la tabla de siempre de NAV_ITEMS.
+  const permitidos = modulosPermitidos(NAV_ITEMS, user.role, modules);
+  const allowedItems = NAV_ITEMS.filter(item => permitidos.includes(item.name));
+  const sinAcceso = !puedeEntrar(location, NAV_ITEMS, modules);
+  const rutaAlternativa = primeraRutaPermitida(NAV_ITEMS, permitidos);
   const groups = ['main', 'ops', 'admin'] as const;
   const roleMeta = ROLE_META[user.role];
 
@@ -274,7 +281,16 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         {/* Content */}
         <main data-app-main className="flex-1 overflow-y-auto">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            {children}
+            {sinAcceso ? (
+              <div className="max-w-md mx-auto mt-16 bg-white rounded-xl border border-gray-100 p-8 text-center" data-testid="sin-acceso">
+                <Lock className="w-8 h-8 text-gray-300 mx-auto mb-3" />
+                <h1 className="text-base font-semibold text-gray-800">Sin acceso a este módulo</h1>
+                <p className="text-sm text-gray-400 mt-1">Tu rol no tiene permiso para entrar aquí. Si lo necesitas, pídeselo al owner.</p>
+                {rutaAlternativa && (
+                  <Link href={rutaAlternativa} className="btn-primary inline-flex mt-4 text-xs">Ir a un módulo disponible</Link>
+                )}
+              </div>
+            ) : children}
           </div>
         </main>
       </div>

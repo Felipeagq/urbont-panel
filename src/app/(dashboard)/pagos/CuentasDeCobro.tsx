@@ -17,6 +17,7 @@
  */
 
 import { useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -59,7 +60,7 @@ export default function CuentasDeCobro({
   /** Se llama tras verificar o rechazar, para que la pantalla vuelva a leer. */
   onCambio: () => Promise<void>;
 }) {
-  const puedeDecidir = useAuth().user?.role === 'owner';
+  const puedeDecidir = tienePermisosDeOwner(useAuth().user?.role);
   const [error, setError] = useState<string | null>(null);
 
   const ordenadas = ordenarCuentas(cuentas);

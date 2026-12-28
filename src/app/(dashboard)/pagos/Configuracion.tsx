@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatDate } from '@/lib/utils';
@@ -63,7 +64,7 @@ const FLUJOS: Record<string, { label: string; nota: string }> = {
 
 export default function Configuracion() {
   const { user } = useAuth();
-  const esOwner = user?.role === 'owner';
+  const esOwner = tienePermisosDeOwner(user?.role);
 
   const [config, setConfig] = useState<Config | null>(null);
   const [cargando, setCargando] = useState(true);

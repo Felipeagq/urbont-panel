@@ -6,13 +6,15 @@
  * los permisos (cosméticos: el servidor responde 403) y el borrador del formulario.
  */
 
+import { tieneRol } from './roles';
+
 // ── Quién puede qué ─────────────────────────────────────────────────────────
 
 const ROLES_QUE_EDITAN = ['owner', 'operations'];
 const ROLES_QUE_VEN = ['owner', 'operations', 'finance'];
 
-export const puedeEditarCampanas = (rol: string | null | undefined): boolean => !!rol && ROLES_QUE_EDITAN.includes(rol);
-export const puedeVerCampanas = (rol: string | null | undefined): boolean => !!rol && ROLES_QUE_VEN.includes(rol);
+export const puedeEditarCampanas = (rol: string | null | undefined): boolean => tieneRol(ROLES_QUE_EDITAN, rol);
+export const puedeVerCampanas = (rol: string | null | undefined): boolean => tieneRol(ROLES_QUE_VEN, rol);
 
 // ── Lo que devuelve la API ──────────────────────────────────────────────────
 

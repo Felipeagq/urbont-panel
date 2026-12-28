@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { KeyRound, Loader2, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFetch } from '@/lib/api';
@@ -37,7 +38,7 @@ export default function SetPasswordButton({ userId, userName, onSaved }: { userI
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, saving]);
 
-  if (user?.role !== 'owner') return null;
+  if (!tienePermisosDeOwner(user?.role)) return null;
 
   const tooShort = password.length > 0 && password.length < MIN_LENGTH;
   const mismatch = confirm.length > 0 && confirm !== password;

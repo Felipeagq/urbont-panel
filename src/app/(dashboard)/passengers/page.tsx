@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { formatDate, formatRelativeTime } from '@/lib/utils';
 import {
@@ -64,7 +65,7 @@ export default function Passengers() {
   const [selected, setSelected] = useState<Passenger | null>(null);
   const [borrandoLote, setBorrandoLote] = useState(false);
   // Borrar es sólo del owner, así que la selección también.
-  const puedeBorrar = useAuth().user?.role === 'owner';
+  const puedeBorrar = tienePermisosDeOwner(useAuth().user?.role);
 
   // Devuelve la lista recién cargada para que PassengerDrawer pueda
   // comprobar si suspender/reactivar realmente tuvo efecto, en lugar de

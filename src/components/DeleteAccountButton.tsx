@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import DeleteAccountsDialog from '@/components/DeleteAccountsDialog';
@@ -20,7 +21,7 @@ export default function DeleteAccountButton({ endpoint, name, onDeleted, softOnl
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
 
-  if (user?.role !== 'owner') return null;
+  if (!tienePermisosDeOwner(user?.role)) return null;
 
   return (
     <>

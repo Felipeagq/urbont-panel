@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { CalendarX2, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFetch } from '@/lib/api';
@@ -25,7 +26,7 @@ export default function ReservationCancelCard({
   onSaved: (tiers: CancelTier[]) => void;
 }) {
   const { user } = useAuth();
-  const esOwner = user?.role === 'owner';
+  const esOwner = tienePermisosDeOwner(user?.role);
   const [borrador, setBorrador] = useState<Borrador[]>(aBorrador(tiers));
   const [guardando, setGuardando] = useState(false);
 

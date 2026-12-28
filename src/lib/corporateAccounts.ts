@@ -7,6 +7,8 @@
  * `backend/server/services/corporateAccount.ts`.
  */
 
+import { tieneRol } from './roles';
+
 // ── Quién puede qué ─────────────────────────────────────────────────────────
 
 const ROLES_LEER = ['owner', 'operations', 'finance'];
@@ -14,7 +16,7 @@ const ROLES_ESCRIBIR = ['owner', 'operations'];
 /** Abren documentos fiscales, ven el EIN completo y verifican empresas. */
 const ROLES_FISCALES = ['owner', 'finance'];
 
-const tiene = (lista: string[]) => (rol: string | null | undefined): boolean => !!rol && lista.includes(rol);
+const tiene = (lista: string[]) => (rol: string | null | undefined): boolean => tieneRol(lista, rol);
 
 export const puedeVerEmpresas = tiene(ROLES_LEER);
 export const puedeEditarEmpresas = tiene(ROLES_ESCRIBIR);

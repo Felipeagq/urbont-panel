@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { puedeGestionarUsuarios } from '@/lib/roles';
 import { adminFetch, type AdminRole } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatDate, formatRelativeTime } from '@/lib/utils';
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
+import PermisosPorRol from './PermisosPorRol';
 
 interface AdminUser {
   id: string;
@@ -29,6 +31,7 @@ interface AdminUser {
  */
 const ROLE_CONFIG: Record<AdminRole, { label: string; class: string; desc: string }> = {
   owner:      { label: 'Owner',      class: 'bg-purple-100 text-purple-700 border-purple-200', desc: 'Acceso total al panel' },
+  admin:      { label: 'Admin',      class: 'bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200', desc: 'Como el owner, sin gestionar usuarios' },
   developer:  { label: 'Developer',  class: 'bg-blue-100 text-blue-700 border-blue-200',       desc: 'Acceso técnico y sistema' },
   support:    { label: 'Soporte',    class: 'bg-emerald-100 text-emerald-700 border-emerald-200', desc: 'Tickets y quejas' },
   operations: { label: 'Operaciones', class: 'bg-orange-100 text-orange-700 border-orange-200',  desc: 'Conductores y viajes' },
@@ -92,11 +95,11 @@ function normalizeUser(raw: any): AdminUser {
   return { ...raw, createdAt, lastLogin };
 }
 
-export default function AdminUsers() {
+function UsuariosDelPanel() {
   const { user: currentUser } = useAuth();
-  // El backend sólo permite a un owner cambiar la contraseña de otros admins;
-  // ocultamos la acción al resto para no ofrecer un botón que dará 403.
-  const isOwner = currentUser?.role === 'owner';
+  // Crear, editar y borrar usuarios es sólo del owner: el admin ve la lista y nada más. El
+  // servidor responde 403 al resto; aquí se ocultan los botones para no ofrecer lo que falla.
+  const isOwner = puedeGestionarUsuarios(currentUser?.role);
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -282,17 +285,22 @@ export default function AdminUsers() {
         <div>
           <h1 className="page-title" data-testid="page-title">Usuarios del Panel</h1>
           <p className="text-sm text-gray-400 mt-0.5">{counts.active} activos de {counts.total} usuarios</p>
+          {!isOwner && (
+            <p className="text-[11px] text-gray-400 mt-1">Solo lectura: únicamente un owner puede invitar, editar o eliminar usuarios.</p>
+          )}
         </div>
         <div className="flex gap-2">
           <button onClick={loadData} className="btn-outline flex items-center gap-2 text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Actualizar
           </button>
-          <button
-            onClick={() => setShowInvite(true)}
-            className="btn-primary flex items-center gap-2 text-xs"
-          >
-            <UserPlus className="w-3.5 h-3.5" /> Invitar usuario
-          </button>
+          {isOwner && (
+            <button
+              onClick={() => setShowInvite(true)}
+              className="btn-primary flex items-center gap-2 text-xs"
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Invitar usuario
+            </button>
+          )}
         </div>
       </div>
 
@@ -402,12 +410,16 @@ export default function AdminUsers() {
                           </button>
                         </div>
                       ) : (
-                        <button
-                          onClick={() => { setEditTarget(user.id); setEditRole(user.role); }}
-                          className={`badge-sm cursor-pointer hover:opacity-80 transition-opacity ${role.class}`}
-                        >
-                          {role.label} <ChevronDown className="w-2.5 h-2.5 ml-0.5 inline" />
-                        </button>
+                        isOwner ? (
+                          <button
+                            onClick={() => { setEditTarget(user.id); setEditRole(user.role); }}
+                            className={`badge-sm cursor-pointer hover:opacity-80 transition-opacity ${role.class}`}
+                          >
+                            {role.label} <ChevronDown className="w-2.5 h-2.5 ml-0.5 inline" />
+                          </button>
+                        ) : (
+                          <span className={`badge-sm ${role.class}`}>{role.label}</span>
+                        )
                       )}
                     </div>
 
@@ -430,24 +442,26 @@ export default function AdminUsers() {
                           <KeyRound className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <button
-                        onClick={() => handleToggleActive(user)}
-                        disabled={!!actionLoading}
-                        title={user.active ? 'Desactivar acceso' : 'Activar acceso'}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 ${
-                          user.active
-                            ? 'border-gray-200 text-gray-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
-                            : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                        }`}
-                      >
-                        {actionLoading === `toggle-${user.id}` ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : user.active ? (
-                          <><Lock className="w-3.5 h-3.5" /> Desactivar</>
-                        ) : (
-                          <><Unlock className="w-3.5 h-3.5" /> Activar</>
-                        )}
-                      </button>
+                      {isOwner && (
+                        <button
+                          onClick={() => handleToggleActive(user)}
+                          disabled={!!actionLoading}
+                          title={user.active ? 'Desactivar acceso' : 'Activar acceso'}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors disabled:opacity-50 ${
+                            user.active
+                              ? 'border-gray-200 text-gray-500 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
+                              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {actionLoading === `toggle-${user.id}` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : user.active ? (
+                            <><Lock className="w-3.5 h-3.5" /> Desactivar</>
+                          ) : (
+                            <><Unlock className="w-3.5 h-3.5" /> Activar</>
+                          )}
+                        </button>
+                      )}
                       {isOwner && user.id !== currentUser?.id && (
                         <button
                           onClick={() => setDeleteTarget(user)}
@@ -745,6 +759,47 @@ export default function AdminUsers() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type Pestana = 'usuarios' | 'permisos';
+
+/**
+ * Admin Users: la lista de usuarios y, en otra pestaña, los permisos de cada rol. Las dos quedan
+ * montadas una vez abiertas, para no perder los cambios sin guardar de los permisos al volver a
+ * Usuarios.
+ */
+export default function AdminUsers() {
+  const [pestana, setPestana] = useState<Pestana>('usuarios');
+  const [permisosAbierta, setPermisosAbierta] = useState(false);
+  const elegir = (p: Pestana) => { setPestana(p); if (p === 'permisos') setPermisosAbierta(true); };
+
+  const TABS: { id: Pestana; label: string }[] = [
+    { id: 'usuarios', label: 'Usuarios' },
+    { id: 'permisos', label: 'Permisos por rol' },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div role="tablist" aria-label="Admin Users" className="flex gap-1 border-b border-gray-200">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={pestana === t.id}
+            onClick={() => elegir(t.id)}
+            data-testid={`tab-${t.id}`}
+            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 transition-colors ${
+              pestana === t.id ? 'border-(--brand) text-gray-900' : 'border-transparent text-gray-400 hover:text-gray-700'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div hidden={pestana !== 'usuarios'}><UsuariosDelPanel /></div>
+      {permisosAbierta && <div hidden={pestana !== 'permisos'}><PermisosPorRol /></div>}
     </div>
   );
 }

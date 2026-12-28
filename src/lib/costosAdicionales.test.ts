@@ -11,7 +11,9 @@ describe('permisos (cosméticos: el servidor es la barrera)', () => {
   it('editan The Owner y Administrativo (Finanzas) y nadie más', () => {
     expect(puedeEditarCostos('owner')).toBe(true);
     expect(puedeEditarCostos('finance')).toBe(true);
-    for (const rol of ['analyst', 'developer', 'support', 'operations', '', null, undefined, 'admin']) {
+    // `admin` hereda al owner (ver roles.test.ts); `superadmin` es un rol que no existe.
+    expect(puedeEditarCostos('admin')).toBe(true);
+    for (const rol of ['analyst', 'developer', 'support', 'operations', '', null, undefined, 'superadmin']) {
       expect(puedeEditarCostos(rol as string | null | undefined), String(rol)).toBe(false);
     }
   });

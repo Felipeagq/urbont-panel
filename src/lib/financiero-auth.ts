@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { tieneRol } from '@/lib/roles';
 
 /**
  * Guard de acceso al módulo Financiero (lado servidor).
@@ -125,7 +126,7 @@ export async function requireFinancieroAccess(req: NextRequest): Promise<AuthRes
   const role = payload?.user?.role ?? payload?.role;
   const actor = payload?.user?.name ?? payload?.user?.email ?? payload?.name ?? payload?.email ?? 'desconocido';
 
-  if (!role || !ALLOWED_ROLES.includes(role)) {
+  if (!role || !tieneRol(ALLOWED_ROLES, role)) {
     recordAudit({
       at: new Date().toISOString(), actor, role: role ?? 'sin rol', ip, path,
       outcome: 'denied', reason: 'rol no autorizado',

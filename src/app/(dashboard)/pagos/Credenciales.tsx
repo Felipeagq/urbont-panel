@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatDate } from '@/lib/utils';
@@ -100,7 +101,7 @@ interface Respuesta {
 
 export default function Credenciales() {
   const { user } = useAuth();
-  const esOwner = user?.role === 'owner';
+  const esOwner = tienePermisosDeOwner(user?.role);
 
   const [datos, setDatos] = useState<Respuesta | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);

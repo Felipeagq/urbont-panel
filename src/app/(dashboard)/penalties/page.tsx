@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { adminFetch } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Scale, Loader2, AlertTriangle } from 'lucide-react';
@@ -104,7 +105,7 @@ const porcentaje = (f: number) => `${Math.round((Number(f) || 0) * 10000) / 100}
 
 export default function PenaltiesPage() {
   const { user } = useAuth();
-  const esOwner = user?.role === 'owner';
+  const esOwner = tienePermisosDeOwner(user?.role);
   const [lista, setLista] = useState<Penalidad[]>([]);
   const [pendiente, setPendiente] = useState(0);
   const [apelado, setApelado] = useState(0);

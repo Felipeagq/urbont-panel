@@ -9,6 +9,8 @@
  * decide el servidor, que responde 403 a cualquier otro rol por mucho que se llame con curl.
  */
 
+import { tieneRol } from './roles';
+
 // ── Quién puede qué ─────────────────────────────────────────────────────────
 
 /** Apuntar y editar costos: The Owner y Administrativo (el rol «Finanzas»). */
@@ -17,11 +19,11 @@ const ROLES_QUE_EDITAN = ['owner', 'finance'];
 const ROLES_DEL_FINANCIERO = ['owner', 'analyst', 'finance'];
 
 export function puedeEditarCostos(rol: string | null | undefined): boolean {
-  return !!rol && ROLES_QUE_EDITAN.includes(rol);
+  return tieneRol(ROLES_QUE_EDITAN, rol);
 }
 
 export function puedeVerFinanciero(rol: string | null | undefined): boolean {
-  return !!rol && ROLES_DEL_FINANCIERO.includes(rol);
+  return tieneRol(ROLES_DEL_FINANCIERO, rol);
 }
 
 // ── Lo que devuelve la API ──────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { adminFetch } from './api';
+import { tienePermisosDeOwner } from './roles';
 
 /**
  * El repositorio de credenciales (solo owner). El servidor es la barrera: pide el
@@ -48,7 +49,8 @@ export const borradorVacio = (): Borrador => ({
   platform: '', category: 'other', username: '', url: '', password: '', notes: '', fields: [],
 });
 
-export const puedeVerCredenciales = (rol: string | null | undefined): boolean => rol === 'owner';
+/** El owner y el admin (que tiene sus permisos). El servidor vuelve a comprobarlo contra la base. */
+export const puedeVerCredenciales = (rol: string | null | undefined): boolean => tienePermisosDeOwner(rol);
 
 export const etiquetaDeCategoria = (id: string): string =>
   CATEGORIAS.find((c) => c.id === id)?.label ?? 'Otros';

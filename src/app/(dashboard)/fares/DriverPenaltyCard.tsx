@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { tienePermisosDeOwner } from '@/lib/roles';
 import { Gavel, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFetch } from '@/lib/api';
@@ -47,7 +48,7 @@ export default function DriverPenaltyCard({
   onSaved: (policy: DriverPenaltyPolicy) => void;
 }) {
   const { user } = useAuth();
-  const esOwner = user?.role === 'owner';
+  const esOwner = tienePermisosDeOwner(user?.role);
   const [borrador, setBorrador] = useState<BorradorPolitica>(aBorradorDePolitica(policy));
   const [guardando, setGuardando] = useState(false);
 
