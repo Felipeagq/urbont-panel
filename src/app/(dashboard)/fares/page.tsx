@@ -12,6 +12,10 @@ import HourlyFares from './HourlyFares';
 import ReservationCancelCard from './ReservationCancelCard';
 import DriverPenaltyCard from './DriverPenaltyCard';
 import BookingProcessingCards, { type BookingFee, type ProcessingFee } from './BookingProcessingCards';
+import ChildSeatsCard from './ChildSeatsCard';
+import { useAuth } from '@/contexts/AuthContext';
+import { tienePermisosDeOwner } from '@/lib/roles';
+import type { ConfigDeSillas } from '@/lib/sillas';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   estimarPorDistancia,
@@ -118,6 +122,9 @@ export default function Fares() {
   // Booking fee y costo de procesamiento. null si el servidor todavía no los expone.
   const [bookingFee, setBookingFee] = useState<BookingFee | null>(null);
   const [processingFee, setProcessingFee] = useState<ProcessingFee | null>(null);
+  // Precio de cada silla infantil (reserva y on-demand). null si el servidor todavía no lo expone.
+  const [childSeats, setChildSeats] = useState<ConfigDeSillas | null>(null);
+  const { user } = useAuth();
   /** null mientras carga o si el backend todavía no expone el ajuste. */
   const [cashEnabled, setCashEnabled] = useState<boolean | null>(null);
   const [savingCash, setSavingCash] = useState(false);
@@ -175,6 +182,7 @@ export default function Fares() {
           : { airport: '', port: '', ...REGLAS_DEL_RECARGO_POR_DEFECTO });
         setBookingFee(res.bookingFee && typeof res.bookingFee.usd === 'number' ? res.bookingFee : null);
         setProcessingFee(res.processingFee && typeof res.processingFee.percent === 'number' ? res.processingFee : null);
+        setChildSeats(res.childSeats?.prices && res.childSeats?.defaults && typeof res.childSeats.max === 'number' ? res.childSeats : null);
         if (!activeClass && Object.keys(data).length > 0) {
           setActiveClass(Object.keys(data)[0]);
         }
@@ -700,6 +708,14 @@ export default function Fares() {
         processing={processingFee}
         onBooking={setBookingFee}
         onProcessing={setProcessingFee}
+      />
+
+      {/* Precio de cada silla infantil — editable. La key la vuelve a montar al recargar. */}
+      <ChildSeatsCard
+        key={JSON.stringify(childSeats?.prices ?? null)}
+        config={childSeats}
+        puedeEditar={tienePermisosDeOwner(user?.role)}
+        onSaved={setChildSeats}
       />
 
       {/* Comisión de Urbont — editable */}
