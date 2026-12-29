@@ -1,6 +1,7 @@
 /**
  * Precio de cada tipo de silla infantil en reserva y en on-demand, el interruptor que abre las
- * sillas en viajes inmediatos y cuántas sillas admite cada clase de vehículo. El servidor (`/fares` y `PUT /fares/child-seats`) es quien valida y
+ * sillas en viajes inmediatos, cuántas sillas admite cada clase de vehículo, el interruptor general,
+ * los tipos que se ofrecen, la anticipación de las sillas y de quién es el cargo. El servidor (`/fares` y `PUT /fares/child-seats`) es quien valida y
  * guarda; aquí vive lo que no necesita pantalla: el borrador de los campos (texto), su validación,
  * si hay algo que guardar y el cuerpo del PUT.
  */
@@ -42,12 +43,34 @@ const TOPES_DE_FABRICA: TopesPorClase = {
 
 export type PreciosPorTipo = Record<TipoDeSilla, number>;
 
+/** De quién es el cargo de las sillas. Ver `MODOS_DE_REPARTO`. */
+export type ModoDeReparto = 'comision' | 'urbont' | 'chofer' | 'porcentaje';
+export interface RepartoDeSillas { modo: ModoDeReparto; choferPct: number }
+
+export const MODOS_DE_REPARTO: readonly { id: ModoDeReparto; etiqueta: string; detalle: string }[] = [
+  { id: 'comision', etiqueta: 'Con la comisión', detalle: 'Entra en el precio del viaje y se reparte como el resto (lo de siempre)' },
+  { id: 'urbont', etiqueta: 'Todo para Urbont', detalle: 'El chofer no recibe nada del cargo de sillas' },
+  { id: 'chofer', etiqueta: 'Todo para el chofer', detalle: 'El chofer recibe el cargo entero, sin comisión' },
+  { id: 'porcentaje', etiqueta: 'Un porcentaje para cada uno', detalle: 'El chofer recibe el % que pongas, Urbont el resto, sin comisión' },
+];
+
+/** Lo que rige si el servidor no manda los campos nuevos: los de antes. */
+export const ACTIVOS_DE_FABRICA: Record<TipoDeSilla, boolean> = { rear_facing: true, forward_facing: true, booster: true };
+export const MINUTOS_DE_FABRICA = 30;
+export const MINUTOS_MAX_DE_FABRICA = 10_080;
+export const REPARTO_DE_FABRICA: RepartoDeSillas = { modo: 'comision', choferPct: 100 };
+
 export interface PreciosDeSillas {
   reserva: PreciosPorTipo;
   ondemand: PreciosPorTipo;
   onDemandEnabled: boolean;
   /** Opcional: un servidor anterior al tope por clase no lo manda, y entonces rigen 4 en cada clase. */
   maxPorClase?: TopesPorClase;
+  /** Opcionales: un servidor anterior no los manda, y entonces rige lo de siempre. */
+  enabled?: boolean;
+  tiposActivos?: Record<TipoDeSilla, boolean>;
+  minAdvanceMinutes?: number;
+  reparto?: RepartoDeSillas;
 }
 
 /** Lo que `GET /fares` devuelve en `childSeats`. */
@@ -57,6 +80,8 @@ export interface ConfigDeSillas {
   max: number;
   /** El techo del tope por clase. Un servidor anterior no lo manda. */
   maxPerVehicle?: number;
+  /** El techo de la anticipación de las sillas, en minutos. Un servidor anterior no lo manda. */
+  maxAdvanceMinutes?: number;
 }
 
 /** Los campos de la pantalla: texto, para poder escribir «5,» a medias. */
@@ -65,7 +90,22 @@ export interface BorradorDeSillas {
   ondemand: Record<TipoDeSilla, string>;
   onDemandEnabled: boolean;
   maxPorClase: Record<ClaseDeVehiculo, string>;
+  enabled: boolean;
+  tiposActivos: Record<TipoDeSilla, boolean>;
+  /** Anticipación de las sillas, en minutos (texto). */
+  minAdvance: string;
+  modoReparto: ModoDeReparto;
+  /** % del chofer con `porcentaje` (texto). */
+  choferPct: string;
 }
+
+/** Los campos nuevos de unos precios, con lo de siempre si el servidor no los manda. */
+export const extrasDe = (p: PreciosDeSillas) => ({
+  enabled: p.enabled ?? true,
+  tiposActivos: { ...ACTIVOS_DE_FABRICA, ...p.tiposActivos },
+  minAdvanceMinutes: p.minAdvanceMinutes ?? MINUTOS_DE_FABRICA,
+  reparto: p.reparto ?? REPARTO_DE_FABRICA,
+});
 
 const aTexto = (p: PreciosPorTipo): Record<TipoDeSilla, string> => ({
   rear_facing: String(p.rear_facing), forward_facing: String(p.forward_facing), booster: String(p.booster),
@@ -76,10 +116,53 @@ export const topesDe = (p: PreciosDeSillas): TopesPorClase => ({ ...TOPES_DE_FAB
 
 export function borradorDesde(precios: PreciosDeSillas): BorradorDeSillas {
   const topes = topesDe(precios);
+  const x = extrasDe(precios);
   return {
     reserva: aTexto(precios.reserva), ondemand: aTexto(precios.ondemand), onDemandEnabled: precios.onDemandEnabled,
     maxPorClase: { sedan: String(topes.sedan), suv: String(topes.suv), van: String(topes.van) },
+    enabled: x.enabled,
+    tiposActivos: { ...x.tiposActivos },
+    minAdvance: String(x.minAdvanceMinutes),
+    modoReparto: x.reparto.modo,
+    choferPct: String(x.reparto.choferPct),
   };
+}
+
+/** Minutos de anticipación escritos: entero de 0 al techo. `null` si no vale. */
+export function leerMinutos(texto: string, techo: number = MINUTOS_MAX_DE_FABRICA): number | null {
+  const t = texto.trim();
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n <= techo ? n : null;
+}
+
+/** Un porcentaje escrito («60», «33,5») de 0 a 100. `null` si no vale. */
+export function leerPorcentaje(texto: string): number | null {
+  const t = texto.trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/** El reparto del borrador, o `null` si el porcentaje no vale. */
+export function repartoDelBorrador(b: BorradorDeSillas): RepartoDeSillas | null {
+  if (b.modoReparto !== 'porcentaje') return { modo: b.modoReparto, choferPct: b.modoReparto === 'urbont' ? 0 : 100 };
+  const pct = leerPorcentaje(b.choferPct);
+  return pct === null ? null : { modo: 'porcentaje', choferPct: pct };
+}
+
+/**
+ * Cuánto de un cargo de sillas va al chofer y cuánto a Urbont, para la vista previa. Con `comision`
+ * se reparte con la comisión de Urbont (`comisionPct`); en los demás modos, sin comisión.
+ */
+export function vistaPreviaDelReparto(cargo: number, r: RepartoDeSillas, comisionPct: number): { chofer: number; urbont: number } {
+  const c = Math.round(cargo * 100);
+  const chofer = r.modo === 'comision' ? c - Math.round(c * comisionPct / 100)
+    : r.modo === 'chofer' ? c
+    : r.modo === 'urbont' ? 0
+    : Math.round(c * r.choferPct / 100);
+  return { chofer: chofer / 100, urbont: (c - chofer) / 100 };
 }
 
 /** Un tope de sillas escrito («2», « 3 ») entero de 0 al techo. `null` si no vale (vacío, decimal o negativo incluidos). */
@@ -103,14 +186,20 @@ export function leerPrecio(texto: string, max: number): number | null {
 }
 
 /** ¿Cada campo vale? Solo así se puede guardar. */
-export function borradorValido(b: BorradorDeSillas, max: number, techo: number = TECHO_DE_SILLAS_POR_VEHICULO): boolean {
+export function borradorValido(
+  b: BorradorDeSillas, max: number, techo: number = TECHO_DE_SILLAS_POR_VEHICULO, techoMinutos: number = MINUTOS_MAX_DE_FABRICA,
+): boolean {
   return MODALIDADES.every((m) => TIPOS_DE_SILLA.every((t) => leerPrecio(b[m.id][t.id], max) !== null))
-    && CLASES_DE_VEHICULO.every((c) => leerTope(b.maxPorClase[c.id], techo) !== null);
+    && CLASES_DE_VEHICULO.every((c) => leerTope(b.maxPorClase[c.id], techo) !== null)
+    && leerMinutos(b.minAdvance, techoMinutos) !== null
+    && repartoDelBorrador(b) !== null;
 }
 
 /** El cuerpo del PUT, o `null` si algún campo no vale. */
-export function cuerpoDelPut(b: BorradorDeSillas, max: number, techo: number = TECHO_DE_SILLAS_POR_VEHICULO): PreciosDeSillas | null {
-  if (!borradorValido(b, max, techo)) return null;
+export function cuerpoDelPut(
+  b: BorradorDeSillas, max: number, techo: number = TECHO_DE_SILLAS_POR_VEHICULO, techoMinutos: number = MINUTOS_MAX_DE_FABRICA,
+): PreciosDeSillas | null {
+  if (!borradorValido(b, max, techo, techoMinutos)) return null;
   const fila = (f: Record<TipoDeSilla, string>): PreciosPorTipo => ({
     rear_facing: leerPrecio(f.rear_facing, max) as number,
     forward_facing: leerPrecio(f.forward_facing, max) as number,
@@ -120,12 +209,22 @@ export function cuerpoDelPut(b: BorradorDeSillas, max: number, techo: number = T
   return {
     reserva: fila(b.reserva), ondemand: fila(b.ondemand), onDemandEnabled: b.onDemandEnabled,
     maxPorClase: { sedan: tope('sedan'), suv: tope('suv'), van: tope('van') },
+    enabled: b.enabled,
+    tiposActivos: { ...b.tiposActivos },
+    minAdvanceMinutes: leerMinutos(b.minAdvance, techoMinutos) as number,
+    reparto: repartoDelBorrador(b) as RepartoDeSillas,
   };
 }
 
 /** ¿Lo escrito difiere de lo guardado? Compara montos, no texto: «5.0» y «5» son lo mismo. */
 export function hayCambios(b: BorradorDeSillas, guardado: PreciosDeSillas, max: number, techo: number = TECHO_DE_SILLAS_POR_VEHICULO): boolean {
   if (b.onDemandEnabled !== guardado.onDemandEnabled) return true;
+  const x = extrasDe(guardado);
+  if (b.enabled !== x.enabled) return true;
+  if (TIPOS_DE_SILLA.some((t) => b.tiposActivos[t.id] !== x.tiposActivos[t.id])) return true;
+  if (leerMinutos(b.minAdvance, Number.MAX_SAFE_INTEGER) !== x.minAdvanceMinutes) return true;
+  const r = repartoDelBorrador(b);
+  if (!r || r.modo !== x.reparto.modo || r.choferPct !== x.reparto.choferPct) return true;
   const topes = topesDe(guardado);
   if (CLASES_DE_VEHICULO.some((c) => leerTope(b.maxPorClase[c.id], techo) !== topes[c.id])) return true;
   return MODALIDADES.some((m) => TIPOS_DE_SILLA.some((t) => leerPrecio(b[m.id][t.id], max) !== guardado[m.id][t.id]));

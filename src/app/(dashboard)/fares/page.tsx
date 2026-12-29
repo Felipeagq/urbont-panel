@@ -16,6 +16,8 @@ import ChildSeatsCard from './ChildSeatsCard';
 import { useAuth } from '@/contexts/AuthContext';
 import { tienePermisosDeOwner } from '@/lib/roles';
 import type { ConfigDeSillas } from '@/lib/sillas';
+import type { ConfigDeReglasDeReserva } from '@/lib/reglasDeReserva';
+import ReservationRulesCard from './ReservationRulesCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   estimarPorDistancia,
@@ -124,6 +126,8 @@ export default function Fares() {
   const [processingFee, setProcessingFee] = useState<ProcessingFee | null>(null);
   // Precio de cada silla infantil (reserva y on-demand). null si el servidor todavía no lo expone.
   const [childSeats, setChildSeats] = useState<ConfigDeSillas | null>(null);
+  // Anticipación mínima y máxima de una reserva. null si el servidor todavía no la expone.
+  const [reservationRules, setReservationRules] = useState<ConfigDeReglasDeReserva | null>(null);
   const { user } = useAuth();
   /** null mientras carga o si el backend todavía no expone el ajuste. */
   const [cashEnabled, setCashEnabled] = useState<boolean | null>(null);
@@ -183,6 +187,7 @@ export default function Fares() {
         setBookingFee(res.bookingFee && typeof res.bookingFee.usd === 'number' ? res.bookingFee : null);
         setProcessingFee(res.processingFee && typeof res.processingFee.percent === 'number' ? res.processingFee : null);
         setChildSeats(res.childSeats?.prices && res.childSeats?.defaults && typeof res.childSeats.max === 'number' ? res.childSeats : null);
+        setReservationRules(res.reservationRules?.rules && res.reservationRules?.defaults && res.reservationRules?.limits ? res.reservationRules : null);
         if (!activeClass && Object.keys(data).length > 0) {
           setActiveClass(Object.keys(data)[0]);
         }
@@ -587,6 +592,14 @@ export default function Fares() {
         )}
       </div>
 
+      {/* Anticipación mínima y máxima de una reserva — editable por owner. La key la vuelve a montar al recargar. */}
+      <ReservationRulesCard
+        key={JSON.stringify(reservationRules?.rules ?? null)}
+        config={reservationRules}
+        puedeEditar={tienePermisosDeOwner(user?.role)}
+        onSaved={setReservationRules}
+      />
+
       {/* Cancelación de reservas por el pasajero — editable por owner */}
       {cancelRes && (
         <ReservationCancelCard
@@ -716,6 +729,8 @@ export default function Fares() {
         config={childSeats}
         puedeEditar={tienePermisosDeOwner(user?.role)}
         onSaved={setChildSeats}
+        comisionPct={commission}
+        anticipacionDeReserva={reservationRules?.rules.minAdvanceMinutes ?? 0}
       />
 
       {/* Comisión de Urbont — editable */}

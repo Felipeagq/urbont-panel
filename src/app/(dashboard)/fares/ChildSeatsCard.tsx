@@ -2,7 +2,8 @@
 
 /**
  * Precio de cada tipo de silla infantil, en reserva y en on-demand, el interruptor que permite
- * pedirlas en un viaje inmediato y cuántas sillas admite cada clase de vehículo.
+ * pedirlas en un viaje inmediato, cuántas sillas admite cada clase de vehículo, el interruptor
+ * general, qué tipos se ofrecen, con cuánta anticipación y de quién es el cargo.
  *
  * Lo paga cada pasajero que pide silla, una sola vez por viaje. Cambia los viajes que se creen
  * después, no los ya creados. Solo el owner (y el admin) puede guardar; el resto la ve.
@@ -14,20 +15,26 @@ import { Baby, Loader2, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
-  CLASES_DE_VEHICULO, MODALIDADES, TECHO_DE_SILLAS_POR_VEHICULO, TIPOS_DE_SILLA, borradorDesde, borradorValido, campoInvalido,
-  cuerpoDelPut, esDeFabrica, hayCambios, topeInvalido,
-  type BorradorDeSillas, type ClaseDeVehiculo, type ConfigDeSillas, type Modalidad, type TipoDeSilla,
+  CLASES_DE_VEHICULO, MINUTOS_MAX_DE_FABRICA, MODALIDADES, MODOS_DE_REPARTO, TECHO_DE_SILLAS_POR_VEHICULO, TIPOS_DE_SILLA,
+  borradorDesde, borradorValido, campoInvalido, cuerpoDelPut, esDeFabrica, hayCambios, leerMinutos, leerPorcentaje,
+  leerPrecio, repartoDelBorrador, topeInvalido, vistaPreviaDelReparto,
+  type BorradorDeSillas, type ClaseDeVehiculo, type ConfigDeSillas, type Modalidad, type ModoDeReparto, type TipoDeSilla,
 } from '@/lib/sillas';
+import { textoDeAnticipacion } from '@/lib/reglasDeReserva';
 
 const tarjeta = 'bg-white rounded-xl border border-gray-100 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-5 space-y-3';
 const campo = 'block w-24 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-(--brand)/30 disabled:bg-gray-50 disabled:text-gray-400';
 
 export default function ChildSeatsCard({
-  config, puedeEditar, onSaved,
+  config, puedeEditar, onSaved, comisionPct = null, anticipacionDeReserva = 0,
 }: {
   config: ConfigDeSillas | null;
   puedeEditar: boolean;
   onSaved: (c: ConfigDeSillas) => void;
+  /** La comisión de Urbont vigente (%), para la vista previa del reparto «con la comisión». */
+  comisionPct?: number | null;
+  /** La anticipación mínima de una reserva (tarjeta «Reservas»), en minutos, para avisar si choca. */
+  anticipacionDeReserva?: number;
 }) {
   const [borrador, setBorrador] = useState<BorradorDeSillas | null>(config ? borradorDesde(config.prices) : null);
   const [guardando, setGuardando] = useState(false);
@@ -35,10 +42,23 @@ export default function ChildSeatsCard({
   if (!config || !borrador) return null;
   const { max, defaults, prices } = config;
   const techo = config.maxPerVehicle ?? TECHO_DE_SILLAS_POR_VEHICULO;
+  const techoMinutos = config.maxAdvanceMinutes ?? MINUTOS_MAX_DE_FABRICA;
 
   const cambios = hayCambios(borrador, prices, max, techo);
-  const valido = borradorValido(borrador, max, techo);
+  const valido = borradorValido(borrador, max, techo, techoMinutos);
   const deFabrica = esDeFabrica(borrador, defaults, max, techo);
+  const minutosSillas = leerMinutos(borrador.minAdvance, techoMinutos);
+  const reparto = repartoDelBorrador(borrador);
+  // Vista previa con el precio de reserva de la primera silla activa (o la de bebé).
+  const tipoEjemplo = TIPOS_DE_SILLA.find((t) => borrador.tiposActivos[t.id]) ?? TIPOS_DE_SILLA[0];
+  const precioEjemplo = leerPrecio(borrador.reserva[tipoEjemplo.id], max);
+  const previa = reparto && precioEjemplo !== null && (reparto.modo !== 'comision' || comisionPct !== null)
+    ? vistaPreviaDelReparto(precioEjemplo, reparto, comisionPct ?? 0)
+    : null;
+  // Las reservas ya piden más margen que las sillas: el mínimo de las sillas no cambiaría nada.
+  const sillasSinEfecto = minutosSillas !== null && anticipacionDeReserva > 0 && minutosSillas < anticipacionDeReserva
+    && !borrador.onDemandEnabled;
+  const desactivado = !puedeEditar || guardando;
 
   const escribir = (modalidad: Modalidad, tipo: TipoDeSilla, texto: string) =>
     setBorrador({ ...borrador, [modalidad]: { ...borrador[modalidad], [tipo]: texto } });
@@ -46,7 +66,7 @@ export default function ChildSeatsCard({
     setBorrador({ ...borrador, maxPorClase: { ...borrador.maxPorClase, [clase]: texto } });
 
   const guardar = async () => {
-    const cuerpo = cuerpoDelPut(borrador, max, techo);
+    const cuerpo = cuerpoDelPut(borrador, max, techo, techoMinutos);
     if (!cuerpo) return;
     setGuardando(true);
     try {
@@ -73,10 +93,34 @@ export default function ChildSeatsCard({
         {puedeEditar ? '' : ' Solo el owner puede cambiarlos.'}
       </p>
 
+      <label className="flex items-start gap-2.5 text-xs text-gray-700">
+        <input
+          type="checkbox"
+          checked={borrador.enabled}
+          onChange={(e) => setBorrador({ ...borrador, enabled: e.target.checked })}
+          disabled={desactivado}
+          data-testid="sillas-enabled"
+          className="mt-0.5 w-4 h-4 accent-(--brand)"
+        />
+        <span>
+          <span className="font-medium">Servicio de sillas infantiles activo</span>
+          <span className="block text-gray-500 mt-0.5">
+            Apagado, la app no ofrece sillas y el servidor rechaza las que se pidan. Las reservas ya hechas con sillas se
+            respetan.
+          </span>
+        </span>
+      </label>
+      {!borrador.enabled && (
+        <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
+          Con el servicio apagado nadie puede pedir sillas, aunque los precios sigan guardados.
+        </p>
+      )}
+
       <div className="overflow-x-auto">
         <table className="text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500">
+              <th scope="col" className="font-medium pr-4 pb-2">Se ofrece</th>
               <th scope="col" className="font-medium pr-6 pb-2">Tipo de silla</th>
               {MODALIDADES.map((m) => (
                 <th key={m.id} scope="col" className="font-medium pr-4 pb-2">
@@ -88,7 +132,18 @@ export default function ChildSeatsCard({
           </thead>
           <tbody>
             {TIPOS_DE_SILLA.map((tipo) => (
-              <tr key={tipo.id} className="align-middle">
+              <tr key={tipo.id} className={cn('align-middle', !borrador.tiposActivos[tipo.id] && 'opacity-50')}>
+                <td className="pr-4 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={borrador.tiposActivos[tipo.id]}
+                    onChange={(e) => setBorrador({ ...borrador, tiposActivos: { ...borrador.tiposActivos, [tipo.id]: e.target.checked } })}
+                    disabled={desactivado}
+                    aria-label={`Ofrecer ${tipo.etiqueta}`}
+                    data-testid={`silla-activa-${tipo.id}`}
+                    className="w-4 h-4 accent-(--brand)"
+                  />
+                </td>
                 <th scope="row" className="text-left font-normal text-gray-800 pr-6 py-1.5">
                   {tipo.etiqueta}
                   <span className="block text-[10px] text-gray-400">{tipo.detalle}</span>
@@ -158,11 +213,89 @@ export default function ChildSeatsCard({
         <span>
           <span className="font-medium">Permitir sillas en viajes inmediatos (on-demand)</span>
           <span className="block text-gray-500 mt-0.5">
-            Apagado: solo se piden en reservas con más de 30 min de antelación, como hasta ahora. Encendido: también en
-            un viaje inmediato, con los precios de la columna On-demand. Hace falta la versión nueva de la app.
+            Apagado: solo se piden en reservas con la anticipación de abajo. Encendido: también en un viaje inmediato o
+            con menos margen, con los precios de la columna On-demand. Hace falta la versión nueva de la app.
           </span>
         </span>
       </label>
+
+      <div className="pt-1" data-testid="sillas-anticipacion">
+        <h3 className="text-xs font-semibold text-gray-900">Anticipación mínima para pedir sillas</h3>
+        <p className="text-[11px] text-gray-500 leading-relaxed mt-0.5">
+          Una reserva tiene que pedirse con más de este margen para llevar sillas (el tiempo que necesita el chofer para
+          conseguirlas). De fábrica, {defaults.minAdvanceMinutes ?? 30} min, como hasta ahora.
+        </p>
+        <label className="flex items-center gap-2 mt-2 text-sm text-gray-500">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={borrador.minAdvance}
+            onChange={(e) => setBorrador({ ...borrador, minAdvance: e.target.value })}
+            disabled={desactivado}
+            aria-label="Anticipación mínima para pedir sillas, en minutos"
+            aria-invalid={minutosSillas === null}
+            data-testid="sillas-min-anticipacion"
+            className={cn(campo, minutosSillas === null ? 'border-red-300' : 'border-gray-200')}
+          />
+          <span>min{minutosSillas !== null && minutosSillas >= 60 ? ` (${textoDeAnticipacion(minutosSillas)})` : ''}</span>
+        </label>
+        {sillasSinEfecto && (
+          <p className="text-[11px] text-amber-700 mt-1">
+            Las reservas ya piden al menos {textoDeAnticipacion(anticipacionDeReserva)} (tarjeta «Reservas»): este mínimo
+            de las sillas no cambia nada mientras sea menor.
+          </p>
+        )}
+      </div>
+
+      <div className="pt-1" data-testid="sillas-reparto">
+        <h3 className="text-xs font-semibold text-gray-900">¿Quién recibe el cargo de las sillas?</h3>
+        <p className="text-[11px] text-gray-500 leading-relaxed mt-0.5">
+          Se congela en cada viaje al crearlo: cambiarlo no mueve lo que ya se reservó.
+        </p>
+        <div className="space-y-1.5 mt-2">
+          {MODOS_DE_REPARTO.map((m) => (
+            <label key={m.id} className="flex items-start gap-2.5 text-xs text-gray-700">
+              <input
+                type="radio"
+                name="reparto-sillas"
+                checked={borrador.modoReparto === m.id}
+                onChange={() => setBorrador({ ...borrador, modoReparto: m.id as ModoDeReparto })}
+                disabled={desactivado}
+                data-testid={`sillas-reparto-${m.id}`}
+                className="mt-0.5 w-4 h-4 accent-(--brand)"
+              />
+              <span>
+                <span className="font-medium">{m.etiqueta}</span>
+                <span className="block text-gray-500">{m.detalle}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {borrador.modoReparto === 'porcentaje' && (
+          <label className="flex items-center gap-2 mt-2 ml-6 text-sm text-gray-500">
+            <span className="text-xs text-gray-700">Para el chofer</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={borrador.choferPct}
+              onChange={(e) => setBorrador({ ...borrador, choferPct: e.target.value })}
+              disabled={desactivado}
+              aria-label="Porcentaje del cargo de sillas para el chofer"
+              aria-invalid={leerPorcentaje(borrador.choferPct) === null}
+              data-testid="sillas-reparto-pct"
+              className={cn(campo, leerPorcentaje(borrador.choferPct) === null ? 'border-red-300' : 'border-gray-200')}
+            />
+            <span>%</span>
+          </label>
+        )}
+        {previa && precioEjemplo !== null && (
+          <p className="text-xs text-gray-700 bg-gray-50 rounded-lg px-3 py-2 mt-2" data-testid="sillas-reparto-previa">
+            De ${precioEjemplo.toFixed(2)} por una silla {tipoEjemplo.etiqueta.toLowerCase()}: chofer ${previa.chofer.toFixed(2)},
+            Urbont ${previa.urbont.toFixed(2)}
+            {borrador.modoReparto === 'comision' && comisionPct !== null ? ` (comisión del ${comisionPct} %)` : ''}.
+          </p>
+        )}
+      </div>
 
       {puedeEditar && (
         <div className="flex items-center gap-3 flex-wrap pt-1">
@@ -184,7 +317,8 @@ export default function ChildSeatsCard({
           </button>
           {!valido && (
             <span className="text-xs text-red-600">
-              Cada precio debe ser un número entre 0 y {max}, y cada máximo de sillas un entero entre 0 y {techo}.
+              Cada precio debe ser un número entre 0 y {max}, cada máximo de sillas un entero entre 0 y {techo}, la
+              anticipación entre 0 y {techoMinutos} minutos y el porcentaje del chofer entre 0 y 100.
             </span>
           )}
         </div>

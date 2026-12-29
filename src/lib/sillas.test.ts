@@ -62,6 +62,11 @@ describe('cuerpoDelPut', () => {
       ondemand: { rear_facing: 5, forward_facing: 5, booster: 10 },
       onDemandEnabled: true,
       maxPorClase: { sedan: 4, suv: 4, van: 4 },
+      // Lo que se añadió después; sin tocar, lo de siempre.
+      enabled: true,
+      tiposActivos: { rear_facing: true, forward_facing: true, booster: true },
+      minAdvanceMinutes: 30,
+      reparto: { modo: 'comision', choferPct: 100 },
     });
   });
 
