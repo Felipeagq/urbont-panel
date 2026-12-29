@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  borradorDesde, borradorValido, campoInvalido, cuerpoDelPut, esDeFabrica, hayCambios, leerPrecio, type PreciosDeSillas,
+  TECHO_DE_SILLAS_POR_VEHICULO, borradorDesde, borradorValido, campoInvalido, cuerpoDelPut, esDeFabrica, hayCambios, leerPrecio, leerTope,
+  topeInvalido, topesDe, type PreciosDeSillas,
 } from './sillas';
 
 const MAX = 50;
@@ -8,6 +9,7 @@ const fabrica: PreciosDeSillas = {
   reserva: { rear_facing: 5, forward_facing: 5, booster: 5 },
   ondemand: { rear_facing: 5, forward_facing: 5, booster: 5 },
   onDemandEnabled: false,
+  maxPorClase: { sedan: 4, suv: 4, van: 4 },
 };
 
 describe('leerPrecio', () => {
@@ -52,14 +54,21 @@ describe('borrador', () => {
 });
 
 describe('cuerpoDelPut', () => {
-  it('manda los seis precios en número y el interruptor', () => {
+  it('manda los seis precios en número, el interruptor y el tope de cada clase', () => {
     const b = borradorDesde(fabrica);
     const editado = { ...b, reserva: { ...b.reserva, rear_facing: '8,5' }, ondemand: { ...b.ondemand, booster: '9.999' }, onDemandEnabled: true };
     expect(cuerpoDelPut(editado, MAX)).toEqual({
       reserva: { rear_facing: 8.5, forward_facing: 5, booster: 5 },
       ondemand: { rear_facing: 5, forward_facing: 5, booster: 10 },
       onDemandEnabled: true,
+      maxPorClase: { sedan: 4, suv: 4, van: 4 },
     });
+  });
+
+  it('manda los topes por clase como enteros', () => {
+    const b = borradorDesde(fabrica);
+    const cuerpo = cuerpoDelPut({ ...b, maxPorClase: { sedan: ' 2 ', suv: '6', van: '0' } }, MAX);
+    expect(cuerpo?.maxPorClase).toEqual({ sedan: 2, suv: 6, van: 0 });
   });
 });
 
@@ -68,5 +77,59 @@ describe('esDeFabrica', () => {
     const b = borradorDesde(fabrica);
     expect(esDeFabrica(b, fabrica, MAX)).toBe(true);
     expect(esDeFabrica({ ...b, reserva: { ...b.reserva, booster: '6' } }, fabrica, MAX)).toBe(false);
+  });
+});
+
+describe('máximo de sillas por clase de vehículo', () => {
+  it.each([['0', 0], ['4', 4], [' 7 ', 7], ['10', 10]])('acepta %j → %j', (texto, esperado) => {
+    expect(leerTope(texto)).toBe(esperado);
+  });
+
+  it.each([[''], ['  '], ['-1'], ['2.5'], ['2,5'], ['11'], ['abc'], ['1e1'], ['3 sillas']])('rechaza %j', (texto) => {
+    expect(leerTope(texto)).toBeNull();
+    expect(topeInvalido(texto)).toBe(true);
+  });
+
+  it('el techo lo manda el servidor y vale el suyo, no el de reserva', () => {
+    expect(leerTope('8', 8)).toBe(8);
+    expect(leerTope('9', 8)).toBeNull();
+    expect(leerTope(String(TECHO_DE_SILLAS_POR_VEHICULO))).toBe(TECHO_DE_SILLAS_POR_VEHICULO);
+  });
+
+  it('el borrador nace de lo guardado, y 4 en cada clase si el servidor no manda el tope', () => {
+    const { maxPorClase: _sin, ...vieja } = fabrica;
+    expect(borradorDesde(vieja).maxPorClase).toEqual({ sedan: '4', suv: '4', van: '4' });
+    expect(borradorDesde({ ...fabrica, maxPorClase: { sedan: 2, suv: 5, van: 0 } }).maxPorClase).toEqual({ sedan: '2', suv: '5', van: '0' });
+    expect(topesDe(vieja)).toEqual({ sedan: 4, suv: 4, van: 4 });
+  });
+
+  it('cambiar un tope es un cambio; sin tocar, no, aunque el texto lleve espacios', () => {
+    const b = borradorDesde(fabrica);
+    expect(hayCambios(b, fabrica, MAX)).toBe(false);
+    expect(hayCambios({ ...b, maxPorClase: { ...b.maxPorClase, suv: ' 4 ' } }, fabrica, MAX)).toBe(false);
+    expect(hayCambios({ ...b, maxPorClase: { ...b.maxPorClase, suv: '3' } }, fabrica, MAX)).toBe(true);
+  });
+
+  it('contra un servidor viejo (sin tope) dejar 4 no es un cambio, y cambiarlo sí', () => {
+    const { maxPorClase: _sin, ...vieja } = fabrica;
+    const b = borradorDesde(vieja);
+    expect(hayCambios(b, vieja, MAX)).toBe(false);
+    expect(hayCambios({ ...b, maxPorClase: { ...b.maxPorClase, van: '6' } }, vieja, MAX)).toBe(true);
+  });
+
+  it('un tope a medias o fuera de rango no deja guardar', () => {
+    const b = borradorDesde(fabrica);
+    for (const malo of ['', '11', '-1', '2.5', 'x']) {
+      const editado = { ...b, maxPorClase: { ...b.maxPorClase, sedan: malo } };
+      expect(borradorValido(editado, MAX), malo).toBe(false);
+      expect(cuerpoDelPut(editado, MAX), malo).toBeNull();
+      expect(hayCambios(editado, fabrica, MAX), malo).toBe(true);
+    }
+  });
+
+  it('esDeFabrica también mira los topes', () => {
+    const b = borradorDesde(fabrica);
+    expect(esDeFabrica(b, fabrica, MAX)).toBe(true);
+    expect(esDeFabrica({ ...b, maxPorClase: { ...b.maxPorClase, van: '2' } }, fabrica, MAX)).toBe(false);
   });
 });
