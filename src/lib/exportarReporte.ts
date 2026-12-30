@@ -6,6 +6,7 @@
  * servidor; aquí sólo se les da formato.
  */
 import { COLUMNAS_CONTABLES, csvDe, tablaContable, type Celda, type ReporteContable } from './corporateAccounts';
+import { EMPRESA, logoComoDataUrl } from './empresa';
 
 function descargar(blob: Blob, nombre: string) {
   const url = URL.createObjectURL(blob);
@@ -63,11 +64,25 @@ export async function exportarPdf(r: ReporteContable, nombre: string, empresa: s
   const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   const [titulo, sub] = encabezadoDe(r, empresa);
+  const ancho = doc.internal.pageSize.getWidth();
+  // Membrete: logo, y a la derecha quién emite el documento.
+  const logo = await logoComoDataUrl();
+  const xTexto = logo ? 76 : 36;
+  if (logo) doc.addImage(logo, 'PNG', 36, 24, 32, 32);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(10, 36, 56);
+  doc.text(EMPRESA.nombre, ancho - 36, 36, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(90);
+  doc.text(EMPRESA.direccion, ancho - 36, 50, { align: 'right' });
+  doc.setTextColor(0);
   doc.setFontSize(13);
-  doc.text(titulo, 36, 40);
+  doc.text(titulo, xTexto, 40);
   doc.setFontSize(9);
   doc.setTextColor(90);
-  doc.text(sub, 36, 56);
+  doc.text(sub, xTexto, 56);
   const t = tablaContable(r);
   const texto = (v: Celda, i: number) => {
     if (typeof v !== 'number') return v ?? '';
@@ -89,6 +104,7 @@ export async function exportarPdf(r: ReporteContable, nombre: string, empresa: s
       doc.setFontSize(8);
       doc.setTextColor(120);
       doc.text(`Page ${pagina}`, doc.internal.pageSize.getWidth() - 70, doc.internal.pageSize.getHeight() - 20);
+      doc.text(`${EMPRESA.nombre} · ${EMPRESA.direccion}`, 36, doc.internal.pageSize.getHeight() - 20);
     },
   });
   descargar(doc.output('blob'), `${nombre}.pdf`);

@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { adminFetch } from '@/lib/api';
 import { formatDate, formatCurrency, formatUrbontId, normalizarIdBusqueda } from '@/lib/utils';
+import { FORMAS_DE_COBRO } from '@/lib/porCobrar';
+import { descargarDetalleDelViaje } from '@/lib/detalleDelViajePdf';
 import {
   Search, MapPin, Car, RefreshCw, AlertTriangle,
-  ArrowRight, Clock, DollarSign, RotateCcw, X, CheckCircle2, CircleDashed, Phone
+  ArrowRight, Clock, DollarSign, RotateCcw, X, CheckCircle2, CircleDashed, Phone, Download, Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -60,6 +62,10 @@ interface Ride {
   cancelledBy?: 'driver' | 'system';
   /** 'paid' | 'refunded' | 'failed' | 'pending'. El estado del cobro, aparte del operativo. */
   paymentStatus?: string | null;
+  /** «Pago al finalizar»: cómo le pagó el pasajero al chofer y cuánto. */
+  payment_method?: string | null;
+  collected_via?: string | null;
+  collected_amount?: number | string | null;
   driverCancelReason?: string | null;
   booking_type?: string | null;
   scheduled_at?: string | null;
@@ -164,7 +170,8 @@ const VEHICLE_LABELS: Record<string, string> = {
   valet: 'Valet',
 };
 
-function ReservaDelViaje({ ride }: { ride: Ride }) {
+/** Las filas de la reserva (tipo, hora, aeropuerto, cabina…): las pinta el cajón y las lleva el PDF. */
+function filasDeReserva(ride: Ride): Array<[string, string]> {
   const sillas = textoSillas(ride.child_seats);
   const aeropuerto = textoAeropuerto(ride.airport_details);
   const cabina = textoCabina(ride.ride_preferences);
@@ -179,6 +186,11 @@ function ReservaDelViaje({ ride }: { ride: Ride }) {
   if (cabina) filas.push(['Cabina', cabina]);
   if (ride.accessibility) filas.push(['Accesibilidad', 'La pidió']);
   if (ride.notes) filas.push(['Nota', ride.notes]);
+  return filas;
+}
+
+function ReservaDelViaje({ ride }: { ride: Ride }) {
+  const filas = filasDeReserva(ride);
   if (filas.length === 0) return null;
   return (
     <div className="mt-4 space-y-1.5">
@@ -229,6 +241,45 @@ export default function Rides() {
   }, [detailId]);
 
   const closeDetail = () => { setDetailId(null); setDetailRide(null); setDetailMoney(null); setDetailError(null); };
+
+  // El detalle tal cual se ve, en PDF y con el membrete de URBONT.
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
+  const descargarPdfDelDetalle = async () => {
+    if (!detailRide || !detailMoney || descargandoPdf) return;
+    setDescargandoPdf(true);
+    try {
+      const st = STATUS_CONFIG[detailRide.status]?.label ?? detailRide.status;
+      const etiquetas: string[] = [];
+      const pago = detailRide.paymentStatus ? PAYMENT_CONFIG[detailRide.paymentStatus] : null;
+      if (pago) etiquetas.push(pago.label);
+      if (detailRide.payment_method === 'cash') {
+        etiquetas.push(detailRide.collected_via
+          ? `Pagado al chofer · ${FORMAS_DE_COBRO[detailRide.collected_via] ?? detailRide.collected_via}${detailRide.collected_amount != null ? ` · ${formatCurrency(Number(detailRide.collected_amount))}` : ''}`
+          : 'Pago al finalizar');
+      }
+      const motivo = detailRide.driverCancelReason || detailRide.cancelReason;
+      await descargarDetalleDelViaje({
+        id: detailRide.id,
+        estado: st,
+        etiquetasDePago: etiquetas,
+        creado: formatDate(detailRide.createdAt ?? detailRide.created_at),
+        cancelacion: detailRide.status === 'cancelled' && motivo
+          ? `${detailRide.cancelledBy ? `Cancelado por ${CANCELLED_BY_LABELS[detailRide.cancelledBy]}` : 'Cancelado'}: ${cancelReasonLabel(String(motivo))}`
+          : null,
+        pasajero: { nombre: detailRide.passengerName, telefono: detailRide.passengerPhone },
+        chofer: { nombre: detailRide.driverName, telefono: detailRide.driverPhone },
+        recogida: detailRide.pickupAddress,
+        paradas: direccionesDeParadas(detailRide.stops),
+        destino: detailRide.dropoffAddress,
+        reserva: filasDeReserva(detailRide),
+        dinero: detailMoney,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo generar el PDF');
+    } finally {
+      setDescargandoPdf(false);
+    }
+  };
 
   const loadData = useCallback(() => {
     adminFetch('/rides')
@@ -383,15 +434,34 @@ export default function Rides() {
                       return (<>
                         <span className={`badge-sm ${st.class}`}>{st.label}</span>
                         {pago && <span className={`badge-sm ${pago.class}`}>{pago.label}</span>}
+                        {detailRide.payment_method === 'cash' && (
+                          <span className="badge-sm bg-gray-50 text-gray-600 border-gray-200">
+                            {detailRide.collected_via
+                              ? `Pagado al chofer · ${FORMAS_DE_COBRO[detailRide.collected_via] ?? detailRide.collected_via}${detailRide.collected_amount != null ? ` · ${formatCurrency(Number(detailRide.collected_amount))}` : ''}`
+                              : 'Pago al finalizar'}
+                          </span>
+                        )}
                       </>);
                     })()}
                   </div>
                   {detailRide && <p className="text-xs text-gray-400 mt-0.5">{formatDate(detailRide.createdAt ?? detailRide.created_at)}</p>}
                 </div>
               </div>
-              <button onClick={closeDetail} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                {detailRide && detailMoney && (
+                  <button
+                    onClick={() => void descargarPdfDelDetalle()}
+                    disabled={descargandoPdf}
+                    title="Descargar en PDF"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--brand) hover:bg-(--brand-pale) transition-colors disabled:opacity-50"
+                  >
+                    {descargandoPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} PDF
+                  </button>
+                )}
+                <button onClick={closeDetail} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">

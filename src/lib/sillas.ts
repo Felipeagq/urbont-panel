@@ -16,7 +16,7 @@ export const TIPOS_DE_SILLA: readonly { id: TipoDeSilla; etiqueta: string; detal
 ];
 
 export const MODALIDADES: readonly { id: Modalidad; etiqueta: string; detalle: string }[] = [
-  { id: 'reserva', etiqueta: 'Reserva', detalle: 'Más de 30 min de antelación' },
+  { id: 'reserva', etiqueta: 'Reserva', detalle: 'Con la anticipación de las sillas (abajo)' },
   { id: 'ondemand', etiqueta: 'On-demand', detalle: 'Viaje inmediato' },
 ];
 

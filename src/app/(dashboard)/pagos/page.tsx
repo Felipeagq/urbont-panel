@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import Configuracion from './Configuracion';
 import PagosManuales from './PagosManuales';
+import PorCobrar from './PorCobrar';
 import Webhooks from './Webhooks';
 
 // ── Tipos de lo que devuelve el backend ─────────────────────────────────────
@@ -153,7 +154,7 @@ function Tarjeta({
 
 export default function Pagos() {
   const [rango, setRango] = useState<(typeof RANGOS)[number]['id']>('30d');
-  const [tab, setTab] = useState<'cobros' | 'porPagar' | 'pagar' | 'webhooks' | 'conciliacion' | 'config'>('cobros');
+  const [tab, setTab] = useState<'cobros' | 'porPagar' | 'pagar' | 'porCobrar' | 'webhooks' | 'conciliacion' | 'config'>('cobros');
 
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [cobros, setCobros] = useState<Cobro[]>([]);
@@ -311,6 +312,7 @@ export default function Pagos() {
             ['cobros', `Cobros (${cobros.length})`],
             ['porPagar', `Por pagar (${pendientes.length})`],
             ['pagar', 'Pagar a mano'],
+            ['porCobrar', 'Por cobrar'],
             ['webhooks', 'Webhooks'],
             ['conciliacion', 'Conciliación'],
             ['config', 'Configuración'],
@@ -375,6 +377,8 @@ export default function Pagos() {
         )}
 
         {tab === 'pagar' && <PagosManuales />}
+
+        {tab === 'porCobrar' && <PorCobrar />}
 
         {tab === 'webhooks' && <Webhooks />}
 
