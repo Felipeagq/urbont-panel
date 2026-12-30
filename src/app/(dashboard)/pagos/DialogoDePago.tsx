@@ -21,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { adminFetch } from '@/lib/api';
 import { formatCurrency, formatDate, formatUrbontId } from '@/lib/utils';
 import { MAX_COPIAS, validarCopia } from '@/lib/correos';
+import type { ViajePorPagar } from '@/lib/semanasDePago';
 import type { CuentaDeCobro } from './CuentasDeCobro';
 import {
   AlertTriangle, Car, Check, CheckCircle2, ConciergeBell, Copy, Eye, FileUp,
@@ -43,18 +44,6 @@ export interface SaldoParaPagar {
   /** La fecha del cobro más reciente del total que se está enseñando. */
   hasta?: string;
   cuenta: CuentaDeCobro;
-}
-
-/** Un viaje de los que componen el saldo, con todos sus cobros sumados. */
-interface ViajePorPagar {
-  rideId: string | null;
-  fecha: string;
-  origen: string | null;
-  destino: string | null;
-  totalCents: number;
-  /** Penalidades ya restadas de `totalCents`. */
-  deduccionCents?: number;
-  conceptos: string[];
 }
 
 interface ViajesPorPagar {
@@ -80,10 +69,16 @@ const METODOS = [
 
 export default function DialogoDePago({
   saldo,
+  semana,
   onPagar,
   onClose,
 }: {
   saldo: SaldoParaPagar;
+  /**
+   * Si se paga una sola semana: su nombre y sus viajes, ya calculados. Entonces
+   * `saldo.totalCents` es el total de esa semana y no se pide la lista al servidor.
+   */
+  semana?: { etiqueta: string; viajes: ViajePorPagar[]; totalCents: number };
   /**
    * Sube el justificante y registra el pago. `copiasA` son los correos que, además
    * del cobrador, reciben el aviso. Si algo falla, lanza el error.
@@ -108,7 +103,9 @@ export default function DialogoDePago({
   const [error, setError] = useState<string | null>(null);
   // La lista de viajes es información para quien paga, no un requisito: si no
   // carga, el modal sigue sirviendo para pagar.
-  const [lista, setLista] = useState<ViajesPorPagar | null>(null);
+  const [lista, setLista] = useState<ViajesPorPagar | null>(
+    semana ? { viajes: semana.viajes, totalCents: semana.totalCents } : null,
+  );
   const [listaFallo, setListaFallo] = useState(false);
 
   // A quién le llega el aviso. Se lee aparte de la lista de viajes para que
@@ -129,12 +126,13 @@ export default function DialogoDePago({
   }, [saldo.payeeId]);
 
   useEffect(() => {
+    if (semana) return;
     let vigente = true;
     adminFetch(`/payouts/${saldo.payeeId}/pending`)
       .then((r: ViajesPorPagar) => { if (vigente) setLista(r && Array.isArray(r.viajes) ? r : null); })
       .catch(() => { if (vigente) setListaFallo(true); });
     return () => { vigente = false; };
-  }, [saldo.payeeId]);
+  }, [saldo.payeeId, semana]);
 
   // Escape cierra, salvo mientras se está registrando: cerrar a medias dejaría a
   // quien paga sin saber si el pago llegó a apuntarse.
@@ -206,7 +204,8 @@ export default function DialogoDePago({
     : metodo === 'ach' && !referencia.trim()
       ? 'Escribe el número de confirmación del banco.'
       : null;
-  const viajes = `${saldo.partesPendientes} viaje${saldo.partesPendientes === 1 ? '' : 's'}`;
+  const cuantos = semana ? semana.viajes.length : saldo.partesPendientes;
+  const viajes = `${cuantos} viaje${cuantos === 1 ? '' : 's'}`;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
@@ -228,7 +227,8 @@ export default function DialogoDePago({
               {c.holderName}
             </h2>
             <p className="text-[12px] text-gray-500">
-              {saldo.payeeType === 'driver' ? 'Chofer' : 'Valet'} · {viajes} · desde {formatDate(saldo.desde)}
+              {saldo.payeeType === 'driver' ? 'Chofer' : 'Valet'} · {viajes} ·{' '}
+              {semana ? `semana del ${semana.etiqueta}` : `desde ${formatDate(saldo.desde)}`}
             </p>
           </div>
           <button
@@ -546,7 +546,7 @@ export default function DialogoDePago({
 }
 
 /** Un viaje de la lista: ruta, cuándo fue, qué cobros lo componen y cuánto se le debe. */
-function FilaDeViaje({ viaje: v }: { viaje: ViajePorPagar }) {
+export function FilaDeViaje({ viaje: v }: { viaje: ViajePorPagar }) {
   const extras = v.conceptos.filter((c) => c !== 'ride');
   const ruta = v.origen || v.destino ? `${v.origen ?? '—'} → ${v.destino ?? '—'}` : null;
 

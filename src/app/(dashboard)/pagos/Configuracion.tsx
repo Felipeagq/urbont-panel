@@ -286,7 +286,7 @@ export default function Configuracion() {
           <div>
             <h2 className="text-[15px] font-semibold text-gray-900">Recuperar viajes de Stripe</h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              Al terminar, cada viaje se apunta solo en «Pagar a mano». Si alguno falla, se reintenta cada
+              Al terminar, cada viaje se apunta solo en «Pagar a choferes». Si alguno falla, se reintenta cada
               15 minutos (hasta 30 días atrás), solo para viajes creados desde esta fecha, hora de Miami.
               Sin fecha no se reintenta ninguno.
             </p>

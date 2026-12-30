@@ -1,16 +1,17 @@
 'use client';
 
 /**
- * «Por cobrar» — lo que cada chofer le debe a URBONT por los viajes que cobró
+ * «Cobrar a choferes» — lo que cada chofer le debe a URBONT por los viajes que cobró
  * en mano («Pago al finalizar»: efectivo, transferencia o el Tap to Pay de su
  * app). El monto es lo que le queda a URBONT: comisión + impuesto.
  *
- * Va aparte de «Pagar a mano» a propósito: aquel libro nace de cobros con
+ * Va aparte de «Pagar a choferes» a propósito: aquel libro nace de cobros con
  * tarjeta en el procesador; éste, de dinero que nunca pasó por ninguno.
  *
- * Las mismas reglas que «Pagar a mano»:
- *  1. **El importe no se escribe.** Se salda todo lo pendiente del chofer, y el
- *     servidor lo vuelve a sumar y rechaza el cobro si cambió (`BALANCE_CHANGED`).
+ * Las mismas reglas que «Pagar a choferes»:
+ *  1. **El importe no se escribe.** Se salda todo lo pendiente del chofer, o su
+ *     semana más vieja (lunes a domingo, Miami, con `upTo`), y el servidor lo
+ *     vuelve a sumar y rechaza el cobro si cambió (`BALANCE_CHANGED`).
  *  2. **Registrar es solo del owner.** `finance` ve saldos e historial.
  *  3. **Esto no mueve dinero.** Solo deja constancia de que ya ocurrió.
  */
@@ -21,12 +22,13 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { tienePermisosDeOwner } from '@/lib/roles';
 import {
-  FORMAS_DE_COBRO, METODOS_DE_SALDO, etiquetaDeApunte, etiquetaDeDeuda, etiquetaMetodoDeSaldo,
-  sentidoDelSaldo, textoDelBotonDeSaldo, textoDelSaldo, totales,
+  FORMAS_DE_COBRO, METODOS_DE_SALDO, etiquetaDeDeuda,
+  sentidoDelSaldo, textoDelBotonDeSaldo, textoDelSaldo, totales, viajesDelDetalle, type ApunteDelDetalle,
 } from '@/lib/porCobrar';
+import { semanasDeCobro, type SemanaDeCobro } from '@/lib/semanasDePago';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
-import { AlertTriangle, Car, ChevronDown, ChevronRight, FileText, FileUp, Loader2, RefreshCw, UserX, X } from 'lucide-react';
+import { AlertTriangle, Car, ChevronDown, ChevronRight, FileUp, Loader2, RefreshCw, UserX, X } from 'lucide-react';
 
 interface Persona { name: string; email: string | null; phone: string | null }
 interface Saldo {
@@ -38,30 +40,7 @@ interface Saldo {
   hasta: string | null;
   driver: Persona;
 }
-interface Apunte {
-  id: string;
-  kind: string;
-  amountCents: number;
-  rideId: string;
-  debtKind: string | null;
-  collectedAmount: number | null;
-  collectedVia: string | null;
-  when: string;
-  pickup: string | null;
-  dropoff: string | null;
-}
-interface Cobro {
-  id: string;
-  driver: Persona | null;
-  amountCents: number;
-  method: string;
-  reference: string | null;
-  note: string | null;
-  hasDocument: boolean;
-  createdBy: string;
-  createdAt: string;
-  entries: number;
-}
+type Apunte = ApunteDelDetalle;
 interface Deuda {
   id: string;
   kind: string;
@@ -88,7 +67,6 @@ export default function PorCobrar() {
   const { user } = useAuth();
   const esOwner = tienePermisosDeOwner(user?.role);
   const [saldos, setSaldos] = useState<Saldo[]>([]);
-  const [historial, setHistorial] = useState<Cobro[]>([]);
   const [deudas, setDeudas] = useState<Deuda[]>([]);
   const [cargando, setCargando] = useState(true);
   const [actualizando, setActualizando] = useState(false);
@@ -98,17 +76,15 @@ export default function PorCobrar() {
     setActualizando(true);
     setError(null);
     try {
-      const [s, h, d] = await Promise.all([
+      const [s, d] = await Promise.all([
         adminFetch('/receivables'),
-        // El historial y las deudas no bloquean los saldos si fallan.
-        adminFetch('/receivables/history').catch(() => ({ settlements: [] })),
+        // Las deudas no bloquean los saldos si fallan.
         adminFetch('/receivables/passenger-debts?status=pending').catch(() => ({ debts: [] })),
       ]);
       setSaldos(Array.isArray(s?.balances) ? s.balances : []);
-      setHistorial(Array.isArray(h?.settlements) ? h.settlements : []);
       setDeudas(Array.isArray(d?.debts) ? d.debts : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo cargar «Por cobrar».');
+      setError(e instanceof Error ? e.message : 'No se pudo cargar «Cobrar a choferes».');
     } finally {
       setCargando(false);
       setActualizando(false);
@@ -119,15 +95,6 @@ export default function PorCobrar() {
   if (cargando) return <div className="p-6 space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)}</div>;
 
   const { nosDebenCents, debemosCents } = totales(saldos);
-
-  const abrirComprobante = async (id: string) => {
-    try {
-      const { url } = await adminFetch(`/receivables/history/${id}/document`);
-      window.open(url, '_blank', 'noopener');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No se pudo abrir el comprobante');
-    }
-  };
 
   const perdonar = async (d: Deuda) => {
     if (!window.confirm(`¿Perdonar ${formatCurrency(d.amount)} (${etiquetaDeDeuda(d.kind)}) a ${d.passenger?.name ?? 'este pasajero'}? Ya no se le sumará a su próximo viaje.`)) return;
@@ -212,49 +179,6 @@ export default function PorCobrar() {
         )}
       </section>
 
-      <section className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-gray-900">Historial de cobros</h3>
-        {historial.length === 0 ? (
-          <div className="rounded-xl border border-gray-100 bg-white p-5 text-center text-[13px] text-gray-500">Todavía no se ha registrado ningún cobro.</div>
-        ) : (
-          <div className="rounded-xl border border-gray-100 bg-white overflow-hidden">
-            <table className="w-full text-[13px]">
-              <thead>
-                <tr className="border-b border-gray-100 text-left text-[11px] uppercase tracking-wide text-gray-400">
-                  <th className="px-5 py-2.5 font-medium">Fecha</th>
-                  <th className="px-3 py-2.5 font-medium">Chofer</th>
-                  <th className="px-3 py-2.5 font-medium">Sentido</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Importe</th>
-                  <th className="px-3 py-2.5 font-medium">Método</th>
-                  <th className="px-3 py-2.5 font-medium">Registró</th>
-                  <th className="px-5 py-2.5" />
-                </tr>
-              </thead>
-              <tbody>
-                {historial.map((c) => (
-                  <tr key={c.id} className="border-b border-gray-50 table-row-hover">
-                    <td className="px-5 py-2.5 text-gray-600">{formatDate(c.createdAt)}</td>
-                    <td className="px-3 py-2.5 text-gray-900">{c.driver?.name ?? '—'}</td>
-                    <td className="px-3 py-2.5 text-gray-600">{c.amountCents >= 0 ? 'El chofer pagó' : 'URBONT pagó'}</td>
-                    <td className="px-3 py-2.5 text-right font-medium text-gray-900">{formatCurrency(Math.abs(c.amountCents) / 100)}</td>
-                    <td className="px-3 py-2.5 text-gray-600">
-                      {etiquetaMetodoDeSaldo(c.method)}{c.reference ? ` · ${c.reference}` : ''}
-                    </td>
-                    <td className="px-3 py-2.5 text-gray-500">{c.createdBy}</td>
-                    <td className="px-5 py-2.5 text-right">
-                      {c.hasDocument && (
-                        <button onClick={() => void abrirComprobante(c.id)} className="inline-flex items-center gap-1 text-[12px] text-(--brand) hover:underline">
-                          <FileText className="w-3.5 h-3.5" /> Comprobante
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }
@@ -264,8 +188,11 @@ export default function PorCobrar() {
 function FilaDeChofer({ saldo, esOwner, onCambio }: { saldo: Saldo; esOwner: boolean; onCambio: () => Promise<void> }) {
   const [abierto, setAbierto] = useState(false);
   const [apuntes, setApuntes] = useState<Apunte[] | null>(null);
-  const [dialogo, setDialogo] = useState(false);
+  // Qué se registra: todo (sin semana) o la semana más vieja.
+  const [dialogo, setDialogo] = useState<null | { semana?: SemanaDeCobro }>(null);
   const leDebemos = sentidoDelSaldo(saldo.saldoCents) === 'leDebemos';
+  const semanas = apuntes ? semanasDeCobro(apuntes) : null;
+  const variasSemanas = !!semanas && semanas.length > 1;
 
   const desplegar = async () => {
     const siguiente = !abierto;
@@ -283,8 +210,12 @@ function FilaDeChofer({ saldo, esOwner, onCambio }: { saldo: Saldo; esOwner: boo
 
   return (
     <div className="rounded-xl border border-gray-100 bg-white">
-      <div className="flex items-center gap-3 px-5 py-4">
-        <button onClick={() => void desplegar()} className="flex items-center gap-3 min-w-0 text-left" aria-expanded={abierto}>
+      {/* Toda la fila abre el desglose; el botón de registrar va aparte. */}
+      <div
+        className="flex items-center gap-3 px-5 py-4 cursor-pointer hover:bg-gray-50/60 rounded-xl"
+        onClick={() => void desplegar()}
+      >
+        <button onClick={(e) => { e.stopPropagation(); void desplegar(); }} className="flex items-center gap-3 min-w-0 text-left" aria-expanded={abierto}>
           {abierto ? <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />}
           <Car className="w-4 h-4 text-gray-400 shrink-0" />
           <div className="min-w-0">
@@ -305,51 +236,44 @@ function FilaDeChofer({ saldo, esOwner, onCambio }: { saldo: Saldo; esOwner: boo
 
         {esOwner && (
           <button
-            onClick={() => setDialogo(true)}
+            onClick={(e) => { e.stopPropagation(); setDialogo({}); }}
             className="ml-3 shrink-0 rounded-lg bg-(--brand) px-3.5 py-2 text-[13px] font-medium text-white"
           >
-            {textoDelBotonDeSaldo(saldo.saldoCents)}
+            {variasSemanas ? (leDebemos ? 'Pagar todo' : 'Cobrar todo') : textoDelBotonDeSaldo(saldo.saldoCents)}
           </button>
         )}
       </div>
 
       {abierto && (
         <div className="border-t border-gray-50 px-5 py-3">
-          {apuntes === null ? (
+          {semanas === null ? (
             <div className="flex items-center gap-2 text-[12px] text-gray-500"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Cargando…</div>
-          ) : apuntes.length === 0 ? (
+          ) : semanas.length === 0 ? (
             <div className="text-[12px] text-gray-500">Sin detalle.</div>
           ) : (
-            <table className="w-full text-[12.5px]">
-              <thead>
-                <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
-                  <th className="py-1.5 font-medium">Fecha</th>
-                  <th className="py-1.5 font-medium">Viaje</th>
-                  <th className="py-1.5 font-medium">Concepto</th>
-                  <th className="py-1.5 font-medium text-right">Cobró al pasajero</th>
-                  <th className="py-1.5 font-medium">Cómo</th>
-                  <th className="py-1.5 font-medium text-right">Para URBONT</th>
-                </tr>
-              </thead>
-              <tbody>
-                {apuntes.map((a) => (
-                  <tr key={a.id} className="border-t border-gray-50">
-                    <td className="py-1.5 text-gray-600 whitespace-nowrap">{formatDate(a.when)}</td>
-                    <td className="py-1.5 text-gray-600 max-w-[16rem] truncate" title={[a.pickup, a.dropoff].filter(Boolean).join(' → ')}>
-                      {a.pickup ?? a.rideId.slice(0, 8)}
-                    </td>
-                    <td className="py-1.5 text-gray-600">{etiquetaDeApunte(a.kind, a.debtKind)}</td>
-                    <td className="py-1.5 text-right text-gray-600">
-                      {a.kind === 'ride' && a.collectedAmount != null ? formatCurrency(a.collectedAmount) : '—'}
-                    </td>
-                    <td className="py-1.5 text-gray-600">{a.kind === 'ride' && a.collectedVia ? (FORMAS_DE_COBRO[a.collectedVia] ?? a.collectedVia) : ''}</td>
-                    <td className={`py-1.5 text-right font-medium ${a.amountCents < 0 ? 'text-amber-700' : 'text-gray-900'}`}>
-                      {a.amountCents < 0 ? '−' : ''}{formatCurrency(Math.abs(a.amountCents) / 100)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="space-y-2">
+              {semanas.map((s, i) => (
+                <SemanaDeChofer
+                  key={s.clave}
+                  semana={s}
+                  abiertaDeEntrada={semanas.length === 1}
+                  // Se salda en orden: solo la más vieja tiene botón, y solo si hay más de una.
+                  boton={esOwner && variasSemanas && i === 0 && s.totalCents !== 0 ? (
+                    <button
+                      onClick={() => setDialogo({ semana: s })}
+                      className="shrink-0 rounded-lg border border-(--brand) px-3 py-1.5 text-[12px] font-medium text-(--brand) hover:bg-(--brand)/5"
+                    >
+                      {s.totalCents < 0 ? 'Pagar semana' : 'Cobrar semana'}
+                    </button>
+                  ) : null}
+                />
+              ))}
+              {variasSemanas && (
+                <p className="text-[11px] text-gray-400">
+                  Las semanas se saldan en orden, empezando por la más vieja. «{leDebemos ? 'Pagar' : 'Cobrar'} todo» salda todas a la vez.
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -357,8 +281,9 @@ function FilaDeChofer({ saldo, esOwner, onCambio }: { saldo: Saldo; esOwner: boo
       {dialogo && (
         <DialogoDeCobro
           saldo={saldo}
-          onClose={() => setDialogo(false)}
-          onHecho={async () => { setDialogo(false); setApuntes(null); setAbierto(false); await onCambio(); }}
+          semana={dialogo.semana}
+          onClose={() => setDialogo(null)}
+          onHecho={async () => { setDialogo(null); setApuntes(null); setAbierto(false); await onCambio(); }}
           onDesactualizado={onCambio}
         />
       )}
@@ -366,17 +291,116 @@ function FilaDeChofer({ saldo, esOwner, onCambio }: { saldo: Saldo; esOwner: boo
   );
 }
 
+// ── Una semana del chofer ───────────────────────────────────────────────────
+
+function SemanaDeChofer({
+  semana: s, abiertaDeEntrada, boton,
+}: {
+  semana: SemanaDeCobro; abiertaDeEntrada: boolean; boton: React.ReactNode;
+}) {
+  const [abierta, setAbierta] = useState(abiertaDeEntrada);
+  const lineas = viajesDelDetalle(s.apuntes).viajes.length;
+  return (
+    <div className="rounded-lg border border-gray-100">
+      <div className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-gray-50/60" onClick={() => setAbierta((v) => !v)}>
+        {abierta ? <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-gray-400 shrink-0" />}
+        <div className="min-w-0">
+          <div className="text-[13px] font-medium text-gray-900">Semana del {s.etiqueta}</div>
+          <div className="text-[11px] text-gray-500">{lineas} {lineas === 1 ? 'viaje' : 'viajes'}</div>
+        </div>
+        <div className="ml-auto text-right">
+          <div className={`text-[14px] font-semibold ${s.totalCents < 0 ? 'text-amber-700' : 'text-gray-900'}`}>
+            {formatCurrency(Math.abs(s.totalCents) / 100)}
+          </div>
+          <div className="text-[11px] text-gray-500">{textoDelSaldo(s.totalCents)}</div>
+        </div>
+        <div onClick={(e) => e.stopPropagation()}>{boton}</div>
+      </div>
+      {abierta && (
+        <div className="border-t border-gray-50 px-3 py-2">
+          <DesgloseDeViajes apuntes={s.apuntes} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── El desglose, viaje por viaje ────────────────────────────────────────────
+
+const plata = (cents: number | null) => (cents == null ? '—' : `${cents < 0 ? '−' : ''}${formatCurrency(Math.abs(cents) / 100)}`);
+
+function DesgloseDeViajes({ apuntes }: { apuntes: Apunte[] }) {
+  const { viajes, totales: t } = viajesDelDetalle(apuntes);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-[12.5px]">
+        <thead>
+          <tr className="text-left text-[11px] uppercase tracking-wide text-gray-400">
+            <th className="py-1.5 pr-3 font-medium">Fecha</th>
+            <th className="py-1.5 pr-3 font-medium">Recorrido</th>
+            <th className="py-1.5 pr-3 font-medium">Cómo pagó</th>
+            <th className="py-1.5 pr-3 font-medium text-right">Cobró</th>
+            <th className="py-1.5 pr-3 font-medium text-right">Impuesto</th>
+            <th className="py-1.5 pr-3 font-medium text-right">Comisión</th>
+            <th className="py-1.5 pr-3 font-medium text-right">Extras y cargos</th>
+            <th className="py-1.5 pr-3 font-medium text-right">Se queda el chofer</th>
+            <th className="py-1.5 font-medium text-right">Para URBONT</th>
+          </tr>
+        </thead>
+        <tbody>
+          {viajes.map((v) => (
+            <tr key={v.clave} className="border-t border-gray-50 align-top">
+              <td className="py-2 pr-3 text-gray-600 whitespace-nowrap">{formatDate(v.when)}</td>
+              <td className="py-2 pr-3 text-gray-700 max-w-[18rem]">
+                {v.tipo === 'parteDeOtro' ? (
+                  <span className="text-amber-700">Su parte de un cargo que cobró otro chofer ({v.cargos.join(', ')})</span>
+                ) : (
+                  <>
+                    <div className="truncate" title={v.pickup ?? undefined}>{v.pickup ?? v.rideId.slice(0, 8)}</div>
+                    {v.dropoff && <div className="truncate text-gray-400" title={v.dropoff}>→ {v.dropoff}</div>}
+                    {v.cargos.length > 0 && <div className="text-[11px] text-gray-500">Incluye cargo anterior: {v.cargos.join(', ')}</div>}
+                  </>
+                )}
+              </td>
+              <td className="py-2 pr-3 text-gray-600">{v.via ? (FORMAS_DE_COBRO[v.via] ?? v.via) : '—'}</td>
+              <td className="py-2 pr-3 text-right text-gray-700">{plata(v.cobradoCents)}</td>
+              <td className="py-2 pr-3 text-right text-gray-600">{plata(v.impuestoCents)}</td>
+              <td className="py-2 pr-3 text-right text-gray-600">{plata(v.comisionCents)}</td>
+              <td className="py-2 pr-3 text-right text-gray-600">{v.extrasCents + v.cargosCents ? plata(v.extrasCents + v.cargosCents) : '—'}</td>
+              <td className="py-2 pr-3 text-right text-gray-700">{plata(v.quedaChoferCents)}</td>
+              <td className={`py-2 text-right font-medium ${v.urbontCents < 0 ? 'text-amber-700' : 'text-gray-900'}`}>{plata(v.urbontCents)}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-gray-200 font-semibold text-gray-900">
+            <td className="py-2 pr-3" colSpan={3}>Total · {viajes.length} {viajes.length === 1 ? 'línea' : 'líneas'}</td>
+            <td className="py-2 pr-3 text-right">{plata(t.cobradoCents)}</td>
+            <td className="py-2 pr-3 text-right">{plata(t.impuestoCents)}</td>
+            <td className="py-2 pr-3 text-right">{plata(t.comisionCents)}</td>
+            <td className="py-2 pr-3 text-right">{plata(t.extrasCents + t.cargosCents)}</td>
+            <td className="py-2 pr-3 text-right">{plata(t.quedaChoferCents)}</td>
+            <td className="py-2 text-right">{plata(t.urbontCents)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // ── Registrar el cobro ──────────────────────────────────────────────────────
 
 function DialogoDeCobro({
-  saldo, onClose, onHecho, onDesactualizado,
+  saldo, semana, onClose, onHecho, onDesactualizado,
 }: {
   saldo: Saldo;
+  /** Si se salda una sola semana. Sin ella, se salda todo lo pendiente. */
+  semana?: SemanaDeCobro;
   onClose: () => void;
   onHecho: () => Promise<void>;
   onDesactualizado: () => Promise<void>;
 }) {
-  const leDebemos = sentidoDelSaldo(saldo.saldoCents) === 'leDebemos';
+  const importeCents = semana ? semana.totalCents : saldo.saldoCents;
+  const leDebemos = sentidoDelSaldo(importeCents) === 'leDebemos';
+  const lineas = semana ? viajesDelDetalle(semana.apuntes).viajes.length : saldo.viajes;
   const [metodo, setMetodo] = useState<string>('zelle');
   const [referencia, setReferencia] = useState('');
   const [nota, setNota] = useState('');
@@ -398,7 +422,9 @@ function DialogoDeCobro({
           note: nota.trim() || undefined,
           documentPath,
           // Se salda lo que se vio: si el saldo cambió, el servidor lo rechaza.
-          expectedCents: saldo.saldoCents,
+          expectedCents: importeCents,
+          // Una semana: lo apuntado hasta su domingo a medianoche en Miami.
+          ...(semana ? { upTo: semana.fin } : {}),
         }),
       });
     } catch (e) {
@@ -416,7 +442,7 @@ function DialogoDeCobro({
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
       <div role="dialog" aria-modal="true" className="w-[30rem] max-w-full rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-          <h3 className="text-[15px] font-semibold text-gray-900">{textoDelBotonDeSaldo(saldo.saldoCents)}</h3>
+          <h3 className="text-[15px] font-semibold text-gray-900">{textoDelBotonDeSaldo(importeCents)}</h3>
           <button onClick={onClose} disabled={enviando} aria-label="Cerrar" className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
         </div>
         <div className="space-y-4 px-5 py-4 text-[13px]">
@@ -424,8 +450,10 @@ function DialogoDeCobro({
             <div className="text-[12px] text-gray-500">
               {leDebemos ? `URBONT le paga a ${saldo.driver?.name ?? 'este chofer'}` : `${saldo.driver?.name ?? 'Este chofer'} le paga a URBONT`}
             </div>
-            <div className="text-2xl font-semibold text-gray-900">{formatCurrency(Math.abs(saldo.saldoCents) / 100)}</div>
-            <div className="text-[12px] text-gray-500">Todo lo pendiente: {saldo.apuntes} apunte{saldo.apuntes === 1 ? '' : 's'} de {saldo.viajes} viaje{saldo.viajes === 1 ? '' : 's'}.</div>
+            <div className="text-2xl font-semibold text-gray-900">{formatCurrency(Math.abs(importeCents) / 100)}</div>
+            <div className="text-[12px] text-gray-500">
+              {semana ? `Semana del ${semana.etiqueta}` : 'Todo lo pendiente'}: {lineas} viaje{lineas === 1 ? '' : 's'}.
+            </div>
           </div>
 
           <label className="block">
