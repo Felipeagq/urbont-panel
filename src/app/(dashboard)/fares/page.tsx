@@ -17,7 +17,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { tienePermisosDeOwner, tieneRol } from '@/lib/roles';
 import type { ConfigDeSillas } from '@/lib/sillas';
 import type { ConfigDeReglasDeReserva } from '@/lib/reglasDeReserva';
+import type { ConfigDeRadios } from '@/lib/radiosDespacho';
 import ReservationRulesCard from './ReservationRulesCard';
+import DispatchRadiiCard from './DispatchRadiiCard';
 import PaymentMethodsCard from './PaymentMethodsCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -129,6 +131,8 @@ export default function Fares() {
   const [childSeats, setChildSeats] = useState<ConfigDeSillas | null>(null);
   // Anticipación mínima y máxima de una reserva. null si el servidor todavía no la expone.
   const [reservationRules, setReservationRules] = useState<ConfigDeReglasDeReserva | null>(null);
+  // Hasta qué distancia se avisa a los choferes de un viaje (reservas, oleadas y push).
+  const [dispatchRadii, setDispatchRadii] = useState<ConfigDeRadios | null>(null);
   const { user } = useAuth();
   const [savingTax, setSavingTax] = useState(false);
   // La comisión del valet: se suma al huésped y se le paga al valet. Mínimo hasta un
@@ -183,6 +187,7 @@ export default function Fares() {
         setProcessingFee(res.processingFee && typeof res.processingFee.percent === 'number' ? res.processingFee : null);
         setChildSeats(res.childSeats?.prices && res.childSeats?.defaults && typeof res.childSeats.max === 'number' ? res.childSeats : null);
         setReservationRules(res.reservationRules?.rules && res.reservationRules?.defaults && res.reservationRules?.limits ? res.reservationRules : null);
+        setDispatchRadii(res.dispatchRadii?.radii && res.dispatchRadii?.defaults && res.dispatchRadii?.limits ? res.dispatchRadii : null);
         if (!activeClass && Object.keys(data).length > 0) {
           setActiveClass(Object.keys(data)[0]);
         }
@@ -548,6 +553,14 @@ export default function Fares() {
         config={reservationRules}
         puedeEditar={tienePermisosDeOwner(user?.role)}
         onSaved={setReservationRules}
+      />
+
+      {/* Radio de despacho: hasta qué distancia se avisa a los choferes — editable por owner. */}
+      <DispatchRadiiCard
+        key={JSON.stringify(dispatchRadii?.radii ?? null)}
+        config={dispatchRadii}
+        puedeEditar={tienePermisosDeOwner(user?.role)}
+        onSaved={setDispatchRadii}
       />
 
       {/* Cancelación de reservas por el pasajero — editable por owner */}
