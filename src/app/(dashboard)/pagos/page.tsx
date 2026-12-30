@@ -13,15 +13,19 @@
  * dice con palabras en vez de parecer rota.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { adminFetch } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { agruparPorSemana } from '@/lib/semanas';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-  AlertTriangle, ArrowDownToLine, Car, ConciergeBell, Building2,
+  AlertTriangle, ArrowDownToLine, Car, ChevronRight, ConciergeBell, Building2,
   Clock, RefreshCw, Scale, Wallet,
 } from 'lucide-react';
 import Configuracion from './Configuracion';
+import CuentasDeCobro, { type CuentaDeCobro } from './CuentasDeCobro';
+import HistorialDeCobros from './HistorialDeCobros';
+import HistorialDePagos from './HistorialDePagos';
 import PagosManuales from './PagosManuales';
 import PorCobrar from './PorCobrar';
 import Webhooks from './Webhooks';
@@ -152,9 +156,21 @@ function Tarjeta({
   );
 }
 
+type Pestana = 'cobros' | 'pagar' | 'cobrar' | 'cuentas' | 'historial' | 'avanzado';
+
 export default function Pagos() {
   const [rango, setRango] = useState<(typeof RANGOS)[number]['id']>('30d');
-  const [tab, setTab] = useState<'cobros' | 'porPagar' | 'pagar' | 'porCobrar' | 'webhooks' | 'conciliacion' | 'config'>('cobros');
+  const [tab, setTab] = useState<Pestana>('cobros');
+  const [verHistorial, setVerHistorial] = useState<'pagos' | 'cobros'>('pagos');
+  const [verAvanzado, setVerAvanzado] = useState<'conciliacion' | 'webhooks' | 'config'>('conciliacion');
+  // Las cuentas se piden aparte: quien acaba de registrar la suya y aún no tiene
+  // dinero no sale en los saldos, y es justo a quien hay que validar.
+  const [cuentas, setCuentas] = useState<CuentaDeCobro[]>([]);
+  const cargarCuentas = useCallback(async () => {
+    const c = await adminFetch('/payouts/accounts').catch(() => []);
+    setCuentas(Array.isArray(c) ? c : []);
+  }, []);
+  useEffect(() => { void cargarCuentas(); }, [cargarCuentas]);
 
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [cobros, setCobros] = useState<Cobro[]>([]);
@@ -215,6 +231,9 @@ export default function Pagos() {
   }
 
   const { cobros: c, reparto } = resumen;
+  const porValidar = cuentas.filter((x) => x.status === 'pending').length;
+  // Los cobros, de la semana más nueva a la más vieja, con su subtotal.
+  const cobrosPorSemana = agruparPorSemana(cobros, (x) => x.created_at).reverse();
 
   return (
     <div className="space-y-5">
@@ -307,15 +326,14 @@ export default function Pagos() {
       )}
 
       <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-        <div className="flex border-b border-gray-100">
+        <div className="flex flex-wrap border-b border-gray-100">
           {([
             ['cobros', `Cobros (${cobros.length})`],
-            ['porPagar', `Por pagar (${pendientes.length})`],
-            ['pagar', 'Pagar a mano'],
-            ['porCobrar', 'Por cobrar'],
-            ['webhooks', 'Webhooks'],
-            ['conciliacion', 'Conciliación'],
-            ['config', 'Configuración'],
+            ['pagar', 'Pagar a choferes'],
+            ['cobrar', 'Cobrar a choferes'],
+            ['cuentas', porValidar > 0 ? `Cuentas de cobro (${porValidar} por validar)` : 'Cuentas de cobro'],
+            ['historial', 'Historial'],
+            ['avanzado', 'Avanzado'],
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -335,7 +353,15 @@ export default function Pagos() {
           <Tabla
             vacio="No hay cobros en este rango."
             cabeceras={['Fecha', 'Concepto', 'Importe', 'Impuesto', 'Estado', 'Reparto']}
-            filas={cobros.map(x => [
+            grupos={cobrosPorSemana.map(s => {
+              const cobrados = s.items.filter(x => x.status === 'captured');
+              return {
+                titulo: `Semana del ${s.etiqueta}`,
+                resumen: `${s.items.length} cobro${s.items.length === 1 ? '' : 's'} · cobrado ${dinero(cobrados.reduce((a, x) => a + x.amount_cents, 0))} · impuesto ${dinero(cobrados.reduce((a, x) => a + x.tax_cents, 0))}`,
+                filas: s.items.length,
+              };
+            })}
+            filas={cobrosPorSemana.flatMap(s => s.items).map(x => [
               <span key="f" className="text-gray-500">{formatDate(x.created_at)}</span>,
               <span key="c">
                 {CONCEPTOS[x.kind] ?? x.kind}
@@ -356,35 +382,74 @@ export default function Pagos() {
           />
         )}
 
-        {tab === 'porPagar' && (
-          <Tabla
-            vacio="No hay nada pendiente de pagar. "
-            cabeceras={['Desde', 'Beneficiario', 'Importe', 'Estado', 'Motivo', 'Concepto']}
-            filas={pendientes.map(x => [
-              <span key="f" className="text-gray-500">{formatDate(x.created_at)}</span>,
-              <span key="b">
-                {x.beneficiario}
-                <span className="text-gray-400 text-xs ml-1.5">
-                  {x.beneficiary_type === 'driver' ? 'chofer' : 'valet'}
-                </span>
-              </span>,
-              <span key="i" className="font-semibold text-gray-900">{dinero(x.amount_cents)}</span>,
-              <Estado key="e" valor={x.status} />,
-              <span key="m" className="text-xs text-red-500">{x.failure_code ?? '—'}</span>,
-              <span key="c" className="text-gray-500">{CONCEPTOS[x.kind] ?? x.kind}</span>,
-            ])}
+        {tab === 'pagar' && (
+          <>
+            <PagosManuales />
+            {/* Cada parte apuntada y sin salir, una por fila, con el motivo si la
+                transferencia automática falló. Es lo mismo que suman las personas
+                de arriba, sin agrupar. */}
+            <details className="group border-t border-gray-100">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-3 text-[13px] text-gray-500 hover:text-gray-700">
+                <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+                Ver cada parte sin pagar ({pendientes.length})
+              </summary>
+              <Tabla
+                vacio="No hay nada pendiente de pagar."
+                cabeceras={['Desde', 'Beneficiario', 'Importe', 'Estado', 'Motivo', 'Concepto']}
+                filas={pendientes.map(x => [
+                  <span key="f" className="text-gray-500">{formatDate(x.created_at)}</span>,
+                  <span key="b">
+                    {x.beneficiario}
+                    <span className="text-gray-400 text-xs ml-1.5">
+                      {x.beneficiary_type === 'driver' ? 'chofer' : 'valet'}
+                    </span>
+                  </span>,
+                  <span key="i" className="font-semibold text-gray-900">{dinero(x.amount_cents)}</span>,
+                  <Estado key="e" valor={x.status} />,
+                  <span key="m" className="text-xs text-red-500">{x.failure_code ?? '—'}</span>,
+                  <span key="c" className="text-gray-500">{CONCEPTOS[x.kind] ?? x.kind}</span>,
+                ])}
+              />
+            </details>
+          </>
+        )}
+
+        {tab === 'cobrar' && <PorCobrar />}
+
+        {tab === 'cuentas' && (
+          <div className="p-6">
+            {cuentas.length === 0
+              ? <p className="text-sm text-gray-400 py-8 text-center">Nadie ha registrado todavía dónde cobrar.</p>
+              : <CuentasDeCobro cuentas={cuentas} onCambio={cargarCuentas} />}
+          </div>
+        )}
+
+        {tab === 'historial' && (
+          <>
+            <Subpestanas
+              valor={verHistorial}
+              onCambio={setVerHistorial}
+              opciones={[['pagos', 'Pagos a choferes y valets'], ['cobros', 'Cobros a choferes']]}
+            />
+            {verHistorial === 'pagos'
+              ? <div className="p-6"><HistorialDePagos version={0} /></div>
+              : <HistorialDeCobros />}
+          </>
+        )}
+
+        {tab === 'avanzado' && (
+          <Subpestanas
+            valor={verAvanzado}
+            onCambio={setVerAvanzado}
+            opciones={[['conciliacion', 'Conciliación'], ['webhooks', 'Webhooks'], ['config', 'Configuración']]}
           />
         )}
 
-        {tab === 'pagar' && <PagosManuales />}
+        {tab === 'avanzado' && verAvanzado === 'webhooks' && <Webhooks />}
 
-        {tab === 'porCobrar' && <PorCobrar />}
+        {tab === 'avanzado' && verAvanzado === 'config' && <Configuracion />}
 
-        {tab === 'webhooks' && <Webhooks />}
-
-        {tab === 'config' && <Configuracion />}
-
-        {tab === 'conciliacion' && (
+        {tab === 'avanzado' && verAvanzado === 'conciliacion' && (
           cuadres.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-16 px-6 text-center">
               <Scale className="w-7 h-7 text-gray-300" />
@@ -429,11 +494,41 @@ export default function Pagos() {
   );
 }
 
+function Subpestanas<T extends string>({
+  valor, onCambio, opciones,
+}: {
+  valor: T; onCambio: (v: T) => void; opciones: readonly (readonly [T, string])[];
+}) {
+  return (
+    <div className="flex gap-1.5 px-6 pt-4">
+      {opciones.map(([id, label]) => (
+        <button
+          key={id}
+          onClick={() => onCambio(id)}
+          className={valor === id ? 'btn-primary text-xs px-3 py-1.5' : 'btn-outline text-xs px-3 py-1.5'}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Una tabla simple. Con `grupos`, las filas van partidas en bloques (en orden) y
+ * cada bloque lleva delante una fila con su título y su subtotal.
+ */
 function Tabla({
-  cabeceras, filas, vacio,
+  cabeceras, filas, vacio, grupos,
 }: {
   cabeceras: string[]; filas: React.ReactNode[][]; vacio: string;
+  grupos?: { titulo: string; resumen: string; filas: number }[];
 }) {
+  // En qué fila empieza cada grupo.
+  const inicios = new Map<number, { titulo: string; resumen: string }>();
+  let i0 = 0;
+  for (const g of grupos ?? []) { inicios.set(i0, g); i0 += g.filas; }
+
   if (filas.length === 0) {
     return <p className="text-sm text-gray-400 py-14 text-center">{vacio}</p>;
   }
@@ -451,9 +546,19 @@ function Tabla({
         </thead>
         <tbody>
           {filas.map((fila, i) => (
-            <tr key={i} className="border-b border-gray-50 table-row-hover">
-              {fila.map((celda, j) => <td key={j} className="px-5 py-3 align-middle">{celda}</td>)}
-            </tr>
+            <Fragment key={i}>
+              {inicios.has(i) && (
+                <tr className="border-b border-gray-100 bg-gray-50/70">
+                  <td colSpan={cabeceras.length} className="px-5 py-2 text-[12px]">
+                    <span className="font-semibold text-gray-700">{inicios.get(i)!.titulo}</span>
+                    <span className="text-gray-500 ml-2">{inicios.get(i)!.resumen}</span>
+                  </td>
+                </tr>
+              )}
+              <tr className="border-b border-gray-50 table-row-hover">
+                {fila.map((celda, j) => <td key={j} className="px-5 py-3 align-middle">{celda}</td>)}
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>

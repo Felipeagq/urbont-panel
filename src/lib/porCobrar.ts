@@ -1,6 +1,6 @@
 /**
  * «Por cobrar»: lo que cada chofer le debe a URBONT por los viajes que cobró en
- * mano («Pago al finalizar»). Es el reverso de «Pagar a mano».
+ * mano («Pago al finalizar»). Es el reverso de «Pagar a choferes».
  *
  * El saldo de un chofer es la suma de sus apuntes pendientes:
  *  - positivo: el chofer le debe a URBONT (comisión + impuesto de sus viajes);
@@ -79,4 +79,120 @@ export function totales(saldos: { saldoCents: number }[]): { nosDebenCents: numb
     else debemosCents -= s.saldoCents;
   }
   return { nosDebenCents, debemosCents };
+}
+
+// ── El desglose de un chofer, viaje por viaje ───────────────────────────────
+
+/** Un apunte pendiente tal como lo manda `GET /receivables/:driverId/entries`. */
+export interface ApunteDelDetalle {
+  id: string;
+  kind: string;
+  amountCents: number;
+  rideId: string;
+  debtKind: string | null;
+  /** Lo que el chofer le cobró al pasajero en ese viaje, en dólares. */
+  collectedAmount: number | null;
+  collectedVia: string | null;
+  /** Impuesto del viaje, en dólares. No llega de un servidor anterior. */
+  taxAmount?: number | null;
+  when: string;
+  /** Cuándo se apuntó. Es la fecha por la que corta el saldo semanal. */
+  createdAt?: string;
+  pickup: string | null;
+  dropoff: string | null;
+}
+
+/** Una fila del desglose: un viaje que cobró el chofer, o su parte de un cargo que cobró otro. */
+export interface ViajeDelDetalle {
+  clave: string;
+  rideId: string;
+  when: string;
+  pickup: string | null;
+  dropoff: string | null;
+  /** `propio`: lo cobró él. `parteDeOtro`: un cargo suyo que cobró otro chofer. */
+  tipo: 'propio' | 'parteDeOtro';
+  via: string | null;
+  cobradoCents: number | null;
+  impuestoCents: number | null;
+  /** Comisión de URBONT sin el impuesto. `null` si no se sabe el impuesto. */
+  comisionCents: number | null;
+  /** Parte de URBONT de las horas extra. */
+  extrasCents: number;
+  /** Cargos anteriores del pasajero (no-show, limpieza…) que cobró en este viaje. */
+  cargosCents: number;
+  cargos: string[];
+  /** Con cuánto se queda el chofer de lo que cobró. */
+  quedaChoferCents: number | null;
+  /** Lo que este viaje suma a su saldo con URBONT (negativo: URBONT le debe). */
+  urbontCents: number;
+}
+
+export interface TotalesDelDetalle {
+  cobradoCents: number;
+  impuestoCents: number;
+  comisionCents: number;
+  extrasCents: number;
+  cargosCents: number;
+  quedaChoferCents: number;
+  urbontCents: number;
+}
+
+const aCents = (dolares: number | null | undefined): number | null =>
+  dolares == null || !Number.isFinite(Number(dolares)) ? null : Math.round(Number(dolares) * 100);
+
+/**
+ * Junta los apuntes por viaje. Un viaje cobrado puede tener varios apuntes (la
+ * parte del viaje, la de las horas extra y los cargos anteriores del pasajero),
+ * y aquí se ven en una sola fila con todo el reparto.
+ */
+export function viajesDelDetalle(apuntes: ApunteDelDetalle[]): { viajes: ViajeDelDetalle[]; totales: TotalesDelDetalle } {
+  const porClave = new Map<string, ViajeDelDetalle>();
+  const delViaje = new Map<string, number>();
+  for (const a of apuntes) {
+    const tipo = a.kind === 'debt_share' ? 'parteDeOtro' : 'propio';
+    const clave = `${a.rideId}:${tipo}`;
+    let v = porClave.get(clave);
+    if (!v) {
+      v = {
+        clave, rideId: a.rideId, when: a.when, pickup: a.pickup, dropoff: a.dropoff, tipo,
+        via: tipo === 'propio' ? a.collectedVia : null,
+        cobradoCents: tipo === 'propio' ? aCents(a.collectedAmount) : null,
+        impuestoCents: null, comisionCents: null, extrasCents: 0, cargosCents: 0, cargos: [],
+        quedaChoferCents: null, urbontCents: 0,
+      };
+      porClave.set(clave, v);
+    }
+    v.urbontCents += a.amountCents;
+    if (a.kind === 'ride') {
+      delViaje.set(clave, (delViaje.get(clave) ?? 0) + a.amountCents);
+      const imp = aCents(a.taxAmount);
+      if (imp != null) v.impuestoCents = Math.min(imp, delViaje.get(clave) ?? 0);
+    } else if (a.kind === 'hourly_extra') {
+      v.extrasCents += a.amountCents;
+    } else if (a.kind === 'debt_collected') {
+      v.cargosCents += a.amountCents;
+      v.cargos.push(etiquetaDeDeuda(a.debtKind));
+    } else if (a.kind === 'debt_share') {
+      v.cargos.push(etiquetaDeDeuda(a.debtKind));
+    }
+  }
+  const viajes = [...porClave.values()].sort((x, y) => x.when.localeCompare(y.when));
+  for (const v of viajes) {
+    const parteViaje = delViaje.get(v.clave) ?? 0;
+    if (v.impuestoCents != null) v.comisionCents = parteViaje - v.impuestoCents;
+    if (v.cobradoCents != null) v.quedaChoferCents = v.cobradoCents - v.urbontCents;
+  }
+  const totales: TotalesDelDetalle = {
+    cobradoCents: 0, impuestoCents: 0, comisionCents: 0, extrasCents: 0, cargosCents: 0, quedaChoferCents: 0, urbontCents: 0,
+  };
+  for (const v of viajes) {
+    totales.cobradoCents += v.cobradoCents ?? 0;
+    totales.impuestoCents += v.impuestoCents ?? 0;
+    totales.comisionCents += v.comisionCents ?? 0;
+    totales.extrasCents += v.extrasCents;
+    totales.cargosCents += v.cargosCents;
+    totales.quedaChoferCents += v.quedaChoferCents ?? 0;
+    totales.urbontCents += v.urbontCents;
+  }
+  return { viajes, totales };
 }
