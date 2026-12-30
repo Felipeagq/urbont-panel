@@ -1,8 +1,10 @@
 /**
  * «Detalle del viaje» del panel como PDF: lo mismo que enseña el cajón, con el
- * membrete de URBONT (logo, nombre y dirección). jsPDF se carga solo al descargar.
+ * diseño de los documentos de URBONT (`reciboPdf.ts`). Es interno: lleva el
+ * reparto y los teléfonos, así que no se le manda al pasajero; el suyo es
+ * `reciboDelViaje.ts`.
  */
-import { EMPRESA, logoComoDataUrl } from './empresa';
+import { descargarDocumento, dinero, fechaLarga, type Bloque, type DocumentoUrbont } from './reciboPdf';
 import { formatCurrency, formatUrbontId } from './utils';
 
 /** Lo que trae `money` en `GET /api/admin/rides/:id`. */
@@ -84,121 +86,66 @@ export function lineasDelDinero(m: DineroDelViaje): {
 
 export const nombreDelArchivo = (id: string): string => `urbont-viaje-${formatUrbontId(id).replace(/^URB-/, '').toLowerCase()}.pdf`;
 
-const NAVY: [number, number, number] = [10, 36, 56];
-const GRIS: [number, number, number] = [100, 116, 139];
-const SUAVE: [number, number, number] = [148, 163, 184];
+/** El documento interno, listo para dibujar. */
+export function documentoDelDetalle(d: DatosDelDetalle, generado = new Date()): DocumentoUrbont {
+  const l = lineasDelDinero(d.dinero);
+  const lugar = (s: string) => ({ lugar: s || '—' });
+  const bloques: Bloque[] = [
+    {
+      tipo: 'rutaYDetalles',
+      ruta: {
+        titulo: 'Recorrido',
+        puntos: [
+          { etiqueta: 'Recogida', ...lugar(d.recogida) },
+          ...d.paradas.map((p, i) => ({ etiqueta: `Parada ${i + 1}`, ...lugar(p) })),
+          { etiqueta: 'Destino', ...lugar(d.destino) },
+        ],
+      },
+      detalles: {
+        titulo: 'Personas',
+        filas: ([
+          ['Pasajero', d.pasajero.nombre || '—'],
+          ['Teléfono', d.pasajero.telefono ?? ''],
+          ['Chofer', d.chofer.nombre || 'Sin asignar'],
+          ['Teléfono', d.chofer.telefono ?? ''],
+          ...d.reserva,
+        ] as Array<[string, string]>).filter(([, v]) => v),
+      },
+    },
+    {
+      tipo: 'cargos',
+      titulo: 'Distribución del dinero',
+      filas: l.desglose.map(([etiqueta, valor]) => ({ etiqueta, valor })),
+      total: l.cobrado,
+    },
+    {
+      tipo: 'cargos',
+      titulo: 'Reparto del viaje',
+      filas: [...l.reparto, ...l.otros].map(([etiqueta, valor]) => ({ etiqueta, valor })),
+    },
+    { tipo: 'nota', texto: l.transferencia },
+  ];
+  if (d.cancelacion) bloques.unshift({ tipo: 'nota', texto: d.cancelacion });
+  if (d.etiquetasDePago.length) bloques.unshift({ tipo: 'nota', texto: d.etiquetasDePago.join(' · ') });
+  return {
+    idioma: 'es',
+    titulo: 'Detalle del viaje',
+    numero: ['Viaje', formatUrbontId(d.id)],
+    emitido: generado,
+    banda: {
+      etiqueta: l.cobrado[0],
+      importe: dinero(d.dinero.cobradoAlPasajero),
+      moneda: 'USD',
+      estado: d.estado,
+      fecha: d.creado || fechaLarga(generado, 'es'),
+    },
+    bloques,
+    gracias: 'Documento interno de URBONT.',
+    sinPreguntas: true,
+    archivo: nombreDelArchivo(d.id),
+  };
+}
 
 export async function descargarDetalleDelViaje(d: DatosDelDetalle, generado = new Date()): Promise<void> {
-  const [{ jsPDF }, logo] = await Promise.all([import('jspdf'), logoComoDataUrl()]);
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
-  const ancho = doc.internal.pageSize.getWidth();
-  const alto = doc.internal.pageSize.getHeight();
-  const M = 48;
-  const derecha = ancho - M;
-  let y = 0;
-
-  const texto = (t: string, x: number, yy: number, o: { size?: number; bold?: boolean; color?: [number, number, number]; align?: 'left' | 'right' } = {}) => {
-    doc.setFont('helvetica', o.bold ? 'bold' : 'normal');
-    doc.setFontSize(o.size ?? 10);
-    doc.setTextColor(...(o.color ?? NAVY));
-    // Helvetica de jsPDF no trae «−» (U+2212): se escribe con guion normal.
-    doc.text(t.replace(/\u2212/g, '-'), x, yy, o.align === 'right' ? { align: 'right' } : undefined);
-  };
-  const salto = (necesita: number) => {
-    if (y + necesita <= alto - 60) return;
-    doc.addPage();
-    y = M;
-  };
-  /** Etiqueta a la izquierda, valor a la derecha; el valor largo se parte en líneas. */
-  const fila = (etiqueta: string, valor: string, o: { bold?: boolean; sangria?: number } = {}) => {
-    const x = M + (o.sangria ?? 0);
-    const lineas = doc.splitTextToSize(valor, 300) as string[];
-    salto(16 * lineas.length + 4);
-    texto(etiqueta, x, y, { size: o.bold ? 11 : 9.5, bold: o.bold, color: o.bold ? NAVY : GRIS });
-    lineas.forEach((l, i) => texto(l, derecha, y + i * 13, { size: o.bold ? 11 : 9.5, bold: o.bold, align: 'right' }));
-    y += 13 * lineas.length + 6;
-  };
-  const titulo = (t: string) => {
-    salto(40);
-    y += 10;
-    doc.setDrawColor(226, 232, 240);
-    doc.line(M, y, derecha, y);
-    y += 18;
-    texto(t.toUpperCase(), M, y, { size: 8.5, bold: true, color: SUAVE });
-    y += 16;
-  };
-  /** Texto de ancho completo, partido en líneas. */
-  const parrafo = (t: string, o: { size?: number; color?: [number, number, number]; bold?: boolean } = {}) => {
-    const lineas = doc.splitTextToSize(t, derecha - M) as string[];
-    salto(14 * lineas.length);
-    lineas.forEach((l) => { texto(l, M, y, { size: o.size ?? 10, color: o.color, bold: o.bold }); y += 14; });
-  };
-
-  // ── Membrete ──
-  doc.setFillColor(...NAVY);
-  doc.rect(0, 0, ancho, 92, 'F');
-  if (logo) {
-    // El logo del panel es azul: va sobre una placa blanca para que se lea en la franja.
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(M, 22, 48, 48, 8, 8, 'F');
-    doc.addImage(logo, 'PNG', M + 4, 26, 40, 40);
-  }
-  const xMarca = logo ? M + 62 : M;
-  texto(EMPRESA.nombre, xMarca, 44, { size: 18, bold: true, color: [255, 255, 255] });
-  texto(EMPRESA.direccion, xMarca, 62, { size: 10, color: [168, 220, 244] });
-  texto('Detalle del viaje', derecha, 44, { size: 13, bold: true, color: [255, 255, 255], align: 'right' });
-  texto(formatUrbontId(d.id), derecha, 62, { size: 10, color: [168, 220, 244], align: 'right' });
-  y = 124;
-
-  // ── Estado ──
-  texto([d.estado, ...d.etiquetasDePago].join(' · '), M, y, { size: 12, bold: true });
-  texto(d.creado, derecha, y, { size: 10, color: GRIS, align: 'right' });
-  y += 20;
-  if (d.cancelacion) {
-    parrafo(d.cancelacion, { size: 10, color: [185, 28, 28] });
-  }
-
-  // ── Personas y ruta ──
-  titulo('Viaje');
-  fila('Pasajero', [d.pasajero.nombre || '—', d.pasajero.telefono].filter(Boolean).join(' · '));
-  fila('Chofer', [d.chofer.nombre || 'Sin asignar', d.chofer.telefono].filter(Boolean).join(' · '));
-  fila('Recogida', d.recogida || '—');
-  d.paradas.forEach((p, i) => fila(`Parada ${i + 1}`, p));
-  fila('Destino', d.destino || '—');
-  d.reserva.forEach(([e, v]) => fila(e, v));
-
-  // ── Dinero ──
-  const l = lineasDelDinero(d.dinero);
-  titulo('Distribución del dinero');
-  fila(l.cobrado[0], l.cobrado[1], { bold: true });
-  l.desglose.forEach(([e, v]) => fila(e, v, { sangria: 12 }));
-
-  titulo('Reparto del viaje');
-  l.reparto.forEach(([e, v]) => fila(e, v));
-  l.otros.forEach(([e, v]) => fila(e, v));
-  y += 4;
-  parrafo(l.transferencia, { size: 9.5, color: GRIS });
-
-  // ── Pie en cada página: quién emite el documento ──
-  const paginas = doc.getNumberOfPages();
-  const cuando = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York',
-  }).format(generado);
-  for (let p = 1; p <= paginas; p++) {
-    doc.setPage(p);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(M, alto - 44, derecha, alto - 44);
-    texto(`${EMPRESA.nombre} · ${EMPRESA.direccion}`, M, alto - 28, { size: 8.5, bold: true });
-    texto(`Generado ${cuando} · Página ${p} de ${paginas}`, derecha, alto - 28, { size: 8.5, color: GRIS, align: 'right' });
-  }
-
-  const blob = doc.output('blob');
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nombreDelArchivo(d.id);
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await descargarDocumento(documentoDelDetalle(d, generado));
 }

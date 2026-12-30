@@ -20,6 +20,8 @@ import {
 } from '@/lib/rangoDeFechas';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertTriangle, Car, ConciergeBell, Loader2, Search, X } from 'lucide-react';
+import { documentoReciboDePago, type DatosReciboDePago } from '@/lib/recibosDeChofer';
+import BotonRecibo from './BotonRecibo';
 
 interface PagoHecho {
   id: string;
@@ -301,6 +303,10 @@ function FilaDePago({ pago: p }: { pago: PagoHecho }) {
       <div className="shrink-0 text-right">
         <div className="font-semibold text-gray-900">{formatCurrency(p.amountCents / 100)}</div>
         <div className="text-[12px] text-gray-400">{formatDate(p.paidAt)} · {p.createdBy}</div>
+      </div>
+
+      <div className="shrink-0">
+        <BotonRecibo<DatosReciboDePago> ruta={`/recibos/pagos/${p.id}`} armar={documentoReciboDePago} />
       </div>
     </div>
   );

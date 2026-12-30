@@ -5,6 +5,8 @@ import { adminFetch } from '@/lib/api';
 import { formatDate, formatCurrency, formatUrbontId, normalizarIdBusqueda } from '@/lib/utils';
 import { FORMAS_DE_COBRO } from '@/lib/porCobrar';
 import { descargarDetalleDelViaje } from '@/lib/detalleDelViajePdf';
+import { reciboDelViaje, type DatosDeRecibo } from '@/lib/reciboDelViaje';
+import { descargarDocumento } from '@/lib/reciboPdf';
 import {
   Search, MapPin, Car, RefreshCw, AlertTriangle,
   ArrowRight, Clock, DollarSign, RotateCcw, X, CheckCircle2, CircleDashed, Phone, Download, Loader2
@@ -227,6 +229,7 @@ export default function Rides() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailRide, setDetailRide] = useState<Ride | null>(null);
   const [detailMoney, setDetailMoney] = useState<MoneyBreakdown | null>(null);
+  const [detailReceipt, setDetailReceipt] = useState<DatosDeRecibo | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -235,12 +238,26 @@ export default function Rides() {
     setDetailLoading(true);
     setDetailError(null);
     adminFetch(`/rides/${detailId}`)
-      .then(data => { setDetailRide(data.ride); setDetailMoney(data.money); })
+      .then(data => { setDetailRide(data.ride); setDetailMoney(data.money); setDetailReceipt(data.receipt ?? null); })
       .catch(e => setDetailError(e.message))
       .finally(() => setDetailLoading(false));
   }, [detailId]);
 
-  const closeDetail = () => { setDetailId(null); setDetailRide(null); setDetailMoney(null); setDetailError(null); };
+  const closeDetail = () => { setDetailId(null); setDetailRide(null); setDetailMoney(null); setDetailReceipt(null); setDetailError(null); };
+
+  // El recibo del pasajero, en su idioma o en el otro: el mismo diseño que la plantilla de URBONT.
+  const [descargandoRecibo, setDescargandoRecibo] = useState<'es' | 'en' | null>(null);
+  const descargarRecibo = async (idioma: 'es' | 'en') => {
+    if (!detailRide || !detailMoney || descargandoRecibo) return;
+    setDescargandoRecibo(idioma);
+    try {
+      await descargarDocumento(reciboDelViaje(detailRide as unknown as Record<string, unknown>, detailMoney, detailReceipt, idioma));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo generar el recibo');
+    } finally {
+      setDescargandoRecibo(null);
+    }
+  };
 
   // El detalle tal cual se ve, en PDF y con el membrete de URBONT.
   const [descargandoPdf, setDescargandoPdf] = useState(false);
@@ -448,16 +465,28 @@ export default function Rides() {
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                {detailRide && detailMoney && (
+                {detailRide && detailMoney && (<>
+                  {(['es', 'en'] as const).map((idioma) => (
+                    <button
+                      key={idioma}
+                      onClick={() => void descargarRecibo(idioma)}
+                      disabled={descargandoRecibo !== null}
+                      title={idioma === 'es' ? 'Recibo del pasajero, en español' : 'Recibo del pasajero, en inglés'}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--brand) hover:bg-(--brand-pale) transition-colors disabled:opacity-50"
+                    >
+                      {descargandoRecibo === idioma ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                      {idioma === 'es' ? 'Recibo' : 'Receipt'}
+                    </button>
+                  ))}
                   <button
                     onClick={() => void descargarPdfDelDetalle()}
                     disabled={descargandoPdf}
-                    title="Descargar en PDF"
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-(--brand) hover:bg-(--brand-pale) transition-colors disabled:opacity-50"
+                    title="Detalle interno en PDF: reparto, teléfonos y transferencia"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-500 hover:bg-gray-100 transition-colors disabled:opacity-50"
                   >
-                    {descargandoPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} PDF
+                    {descargandoPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Interno
                   </button>
-                )}
+                </>)}
                 <button onClick={closeDetail} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
                   <X className="w-5 h-5" />
                 </button>

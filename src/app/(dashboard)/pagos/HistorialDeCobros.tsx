@@ -12,6 +12,8 @@ import { etiquetaMetodoDeSaldo } from '@/lib/porCobrar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { AlertTriangle, FileText } from 'lucide-react';
+import { documentoReciboDeCobro, type DatosReciboDeCobro } from '@/lib/recibosDeChofer';
+import BotonRecibo from './BotonRecibo';
 
 interface Cobro {
   id: string;
@@ -84,11 +86,14 @@ export default function HistorialDeCobros() {
                   </td>
                   <td className="px-3 py-2.5 text-gray-500">{c.createdBy}</td>
                   <td className="px-5 py-2.5 text-right">
-                    {c.hasDocument && (
-                      <button onClick={() => void abrirComprobante(c.id)} className="inline-flex items-center gap-1 text-[12px] text-(--brand) hover:underline">
-                        <FileText className="w-3.5 h-3.5" /> Comprobante
-                      </button>
-                    )}
+                    <span className="inline-flex items-center gap-3">
+                      <BotonRecibo<DatosReciboDeCobro> ruta={`/recibos/cobros/${c.id}`} armar={documentoReciboDeCobro} />
+                      {c.hasDocument && (
+                        <button onClick={() => void abrirComprobante(c.id)} className="inline-flex items-center gap-1 text-[12px] text-(--brand) hover:underline">
+                          <FileText className="w-3.5 h-3.5" /> Comprobante
+                        </button>
+                      )}
+                    </span>
                   </td>
                 </tr>
               ))}

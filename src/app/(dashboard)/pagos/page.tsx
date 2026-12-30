@@ -26,6 +26,7 @@ import Configuracion from './Configuracion';
 import CuentasDeCobro, { type CuentaDeCobro } from './CuentasDeCobro';
 import HistorialDeCobros from './HistorialDeCobros';
 import HistorialDePagos from './HistorialDePagos';
+import EstadoDeCuenta from './EstadoDeCuenta';
 import PagosManuales from './PagosManuales';
 import PorCobrar from './PorCobrar';
 import Webhooks from './Webhooks';
@@ -161,7 +162,7 @@ type Pestana = 'cobros' | 'pagar' | 'cobrar' | 'cuentas' | 'historial' | 'avanza
 export default function Pagos() {
   const [rango, setRango] = useState<(typeof RANGOS)[number]['id']>('30d');
   const [tab, setTab] = useState<Pestana>('cobros');
-  const [verHistorial, setVerHistorial] = useState<'pagos' | 'cobros'>('pagos');
+  const [verHistorial, setVerHistorial] = useState<'pagos' | 'cobros' | 'estado'>('pagos');
   const [verAvanzado, setVerAvanzado] = useState<'conciliacion' | 'webhooks' | 'config'>('conciliacion');
   // Las cuentas se piden aparte: quien acaba de registrar la suya y aún no tiene
   // dinero no sale en los saldos, y es justo a quien hay que validar.
@@ -429,11 +430,11 @@ export default function Pagos() {
             <Subpestanas
               valor={verHistorial}
               onCambio={setVerHistorial}
-              opciones={[['pagos', 'Pagos a choferes y valets'], ['cobros', 'Cobros a choferes']]}
+              opciones={[['pagos', 'Pagos a choferes y valets'], ['cobros', 'Cobros a choferes'], ['estado', 'Estado de cuenta']]}
             />
-            {verHistorial === 'pagos'
-              ? <div className="p-6"><HistorialDePagos version={0} /></div>
-              : <HistorialDeCobros />}
+            {verHistorial === 'pagos' && <div className="p-6"><HistorialDePagos version={0} /></div>}
+            {verHistorial === 'cobros' && <HistorialDeCobros />}
+            {verHistorial === 'estado' && <EstadoDeCuenta />}
           </>
         )}
 
